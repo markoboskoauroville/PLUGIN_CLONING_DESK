@@ -526,94 +526,107 @@ final class LogColumn: NSView {
 }
 
 // ---------------------------------------------------------------- the grid
-/// a split of two panes with a visible, draggable divider; remembers its position (a fraction, or the second pane's size)
-final class BenchSplit: NSSplitView, NSSplitViewDelegate {
+/// a split of two panes with a visible, draggable divider; remembers its position (a fraction, or the second pane's size).
+/// v8: our own view, not NSSplitView (whose internal divider positions drew ghost dividers where it thought they were).
+final class BenchSplit: NSView {
     let key: String
     let min0: CGFloat
     let min1: CGFloat
     let fromEnd: Bool
     let def: Double
-    var ready = false
+    let isVertical: Bool
+    let handle = DividerHandle()
+    let thickness: CGFloat = 7
+    private var value: Double                 // fromEnd: the second pane's size in points; else the first pane's fraction
+    private let a: NSView
+    private let b: NSView
 
     init(key: String, vertical: Bool, min0: CGFloat, min1: CGFloat, fromEnd: Bool = false, def: Double, _ a: NSView, _ b: NSView) {
         self.key = key; self.min0 = min0; self.min1 = min1; self.fromEnd = fromEnd; self.def = def
+        self.isVertical = vertical; self.a = a; self.b = b
+        self.value = UserDefaults.standard.object(forKey: "bench.split." + key) as? Double ?? def
         super.init(frame: NSRect(x: 0, y: 0, width: 1000, height: 800))
-        isVertical = vertical
-        dividerStyle = .thick
-        delegate = self
-        addSubview(a)
-        addSubview(b)
+        addSubview(a); addSubview(b); addSubview(handle)
+        handle.split = self
     }
     required init?(coder: NSCoder) { fatalError() }
-
-    override var dividerThickness: CGFloat { 7 }
-    override var dividerColor: NSColor { NSColor(white: 0.30, alpha: 1) }
+    override var isFlipped: Bool { true }
 
     var total: CGFloat { isVertical ? bounds.width : bounds.height }
-    var position: CGFloat {
-        guard let f = subviews.first?.frame else { return 0 }
-        return isVertical ? f.width : f.height
-    }
     var defaultsKey: String { "bench.split." + key }
 
     func clamp(_ p: CGFloat) -> CGFloat {
-        let hi = total - min1 - dividerThickness
-        if hi < min0 { return max(0, total * (min0 / max(1, min0 + min1))) }
+        let hi = total - min1 - thickness
+        if hi < min0 { return max(0, (total - thickness) * (min0 / max(1, min0 + min1))) }
         return max(min0, min(hi, p))
     }
 
-    func splitView(_ s: NSSplitView, constrainMinCoordinate p: CGFloat, ofSubviewAt i: Int) -> CGFloat { max(p, min0) }
-    func splitView(_ s: NSSplitView, constrainMaxCoordinate p: CGFloat, ofSubviewAt i: Int) -> CGFloat {
-        min(p, total - min1 - dividerThickness)
-    }
-    func splitView(_ s: NSSplitView, canCollapseSubview v: NSView) -> Bool { false }
-
-    /// the window resized: keep the second pane's size (fromEnd: the log column) or the fraction
-    func splitView(_ s: NSSplitView, resizeSubviewsWithOldSize old: NSSize) {
-        guard subviews.count == 2 else { adjustSubviews(); return }
-        let oldTotal = isVertical ? old.width : old.height
-        let p = position
-        var np: CGFloat
-        if oldTotal < 2 { np = fromEnd ? total - CGFloat(def) - dividerThickness : total * CGFloat(def) }
-        else if fromEnd { np = total - (oldTotal - p) }
-        else { np = p / oldTotal * total }
-        place(clamp(np))
+    var position: CGFloat {
+        clamp(fromEnd ? total - CGFloat(value) - thickness : CGFloat(value) * total)
     }
 
-    func place(_ p: CGFloat) {
-        guard subviews.count == 2 else { return }
-        let t = dividerThickness, b = bounds
+    override func layout() {
+        super.layout()
+        let p = position, t = thickness, bd = bounds
         if isVertical {
-            subviews[0].frame = NSRect(x: 0, y: 0, width: p, height: b.height)
-            subviews[1].frame = NSRect(x: p + t, y: 0, width: max(0, b.width - p - t), height: b.height)
+            a.frame = NSRect(x: 0, y: 0, width: p, height: bd.height)
+            handle.frame = NSRect(x: p, y: 0, width: t, height: bd.height)
+            b.frame = NSRect(x: p + t, y: 0, width: max(0, bd.width - p - t), height: bd.height)
         } else {
-            subviews[0].frame = NSRect(x: 0, y: 0, width: b.width, height: p)
-            subviews[1].frame = NSRect(x: 0, y: p + t, width: b.width, height: max(0, b.height - p - t))
+            a.frame = NSRect(x: 0, y: 0, width: bd.width, height: p)
+            handle.frame = NSRect(x: 0, y: p, width: bd.width, height: t)
+            b.frame = NSRect(x: 0, y: p + t, width: bd.width, height: max(0, bd.height - p - t))
         }
+        window?.invalidateCursorRects(for: handle)
     }
 
-    func splitViewDidResizeSubviews(_ n: Notification) {
-        guard ready, total > 50 else { return }
-        let v: Double = fromEnd ? Double(total - position - dividerThickness) : Double(position / total)
-        UserDefaults.standard.set(v, forKey: defaultsKey)
+    /// the divider dragged to `p` (in this view's coordinates, the divider's leading edge)
+    func drag(to p: CGFloat) {
+        guard total > 50 else { return }
+        let q = clamp(p)
+        value = fromEnd ? Double(total - q - thickness) : Double(q / total)
+        UserDefaults.standard.set(value, forKey: defaultsKey)
+        needsLayout = true
     }
 
-    func apply(_ v: Double) {
-        let p = fromEnd ? total - CGFloat(v) - dividerThickness : CGFloat(v) * total
-        place(clamp(p))
-    }
-
-    func restore() {
-        let v = UserDefaults.standard.object(forKey: defaultsKey) as? Double ?? def
-        apply(v)
-        ready = true
-    }
+    func restore() { value = UserDefaults.standard.object(forKey: defaultsKey) as? Double ?? def; needsLayout = true }
 
     func reset() {
         UserDefaults.standard.removeObject(forKey: defaultsKey)
-        ready = false
-        apply(def)
-        ready = true
+        value = def
+        needsLayout = true
+    }
+}
+
+/// the divider itself: drawn, with the resize cursor, and dragged
+final class DividerHandle: NSView {
+    weak var split: BenchSplit?
+    private var grab: CGFloat = 0
+    override var isFlipped: Bool { true }
+
+    override func draw(_ r: NSRect) {
+        NSColor(white: 0.24, alpha: 1).setFill(); bounds.fill()
+        guard let s = split else { return }
+        NSColor(white: 0.55, alpha: 1).setFill()
+        let g = s.isVertical ? NSRect(x: bounds.midX - 0.5, y: bounds.midY - 18, width: 1, height: 36)
+                             : NSRect(x: bounds.midX - 18, y: bounds.midY - 0.5, width: 36, height: 1)
+        g.fill()
+    }
+
+    override func resetCursorRects() {
+        addCursorRect(bounds, cursor: (split?.isVertical ?? true) ? .resizeLeftRight : .resizeUpDown)
+    }
+
+    override func mouseDown(with e: NSEvent) {
+        guard let s = split else { return }
+        let p = s.convert(e.locationInWindow, from: nil)
+        grab = s.isVertical ? p.x - frame.minX : p.y - frame.minY
+    }
+
+    override func mouseDragged(with e: NSEvent) {
+        guard let s = split else { return }
+        let p = s.convert(e.locationInWindow, from: nil)
+        s.drag(to: (s.isVertical ? p.x : p.y) - grab)
     }
 }
 
