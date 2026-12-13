@@ -113,6 +113,9 @@ struct SidePanel: View {
                 BenchButton(label: s.bypass ? "BYPASSED" : "BYPASS", on: s.bypass, color: C.red, flashing: b.flash.contains("bypass.\(s.key)"), enabled: s.loaded) {
                     b.act(["cmd": "bypass", "side": s.key], .marko)
                 }
+                BenchButton(label: "FIT", on: s.fit, color: C.accent, flashing: b.flash.contains("fit.\(s.key)")) {
+                    b.act(["cmd": "fit", "side": s.key], .marko)
+                }
                 BenchButton(label: "DELTA", on: s.delta, color: C.amber, flashing: b.flash.contains("delta.\(s.key)"), enabled: s.loaded && s.deltaParam != nil) {
                     b.act(["cmd": "delta", "side": s.key], .marko)
                 }
@@ -130,7 +133,7 @@ struct SidePanel: View {
             Hairline()
             ZStack {
                 if let v = s.editorView, s.loaded {
-                    AUEditorHost(view: v)
+                    AUEditorHost(view: v, fit: s.fit)
                     if !s.editorNote.isEmpty {
                         VStack { Spacer(); Text(s.editorNote).font(ui(11)).foregroundColor(C.dim).padding(6) }
                     }
@@ -162,8 +165,9 @@ struct SidePanel: View {
 /// the plugin's own editor (an AppKit view), centred; scrolls when it is bigger than the half
 struct AUEditorHost: NSViewRepresentable {
     let view: NSView
-    func makeNSView(context: Context) -> EditorBox { let e = EditorBox(); e.set(view); return e }
-    func updateNSView(_ e: EditorBox, context: Context) { e.set(view) }
+    var fit: Bool = false
+    func makeNSView(context: Context) -> EditorBox { let e = EditorBox(); e.fit = fit; e.set(view); return e }
+    func updateNSView(_ e: EditorBox, context: Context) { e.set(view); if e.fit != fit { e.fit = fit } }
 }
 
 final class FlippedView: NSView { override var isFlipped: Bool { true } }
@@ -171,16 +175,19 @@ final class FlippedView: NSView { override var isFlipped: Bool { true } }
 final class EditorBox: NSView {
     let scroll = NSScrollView()
     let doc = FlippedView()
+    let holder = FlippedView()            // frame = the size shown, bounds = the editor's own size: FIT scales by bounds
     private(set) weak var child: NSView?
-    private var size = NSSize.zero
+    private var natural = NSSize.zero
+    var fit = false { didSet { needsLayout = true } }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
-        scroll.autohidesScrollers = true
+        scroll.autohidesScrollers = false              // he sees at once that it scrolls both ways
         scroll.drawsBackground = false
         scroll.documentView = doc
+        doc.addSubview(holder)
         addSubview(scroll)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -188,14 +195,15 @@ final class EditorBox: NSView {
     func set(_ v: NSView) {
         guard child !== v else { return }
         child?.removeFromSuperview()
-        size = v.frame.size
+        natural = v.frame.size
         v.autoresizingMask = []
-        doc.addSubview(v)
+        v.setFrameOrigin(.zero)
+        holder.addSubview(v)
         child = v
         v.postsFrameChangedNotifications = true
         NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: v, queue: .main) { [weak self] _ in
             guard let self, let c = self.child else { return }
-            if c.frame.size != self.size { self.size = c.frame.size; self.needsLayout = true }
+            if c.frame.size != self.natural { self.natural = c.frame.size; self.needsLayout = true }   // the plugin resized itself
         }
         needsLayout = true
     }
@@ -203,12 +211,21 @@ final class EditorBox: NSView {
     override func layout() {
         super.layout()
         scroll.frame = bounds
-        guard let c = child else { return }
+        guard child != nil, natural.width > 0, natural.height > 0 else { return }
+        scroll.hasHorizontalScroller = !fit
+        scroll.hasVerticalScroller = !fit
         let clip = scroll.contentView.bounds.size
-        let w = max(size.width, clip.width), h = max(size.height, clip.height)
+        var shown = natural
+        if fit {
+            let k = min(1, min(clip.width / natural.width, clip.height / natural.height))
+            shown = NSSize(width: (natural.width * k).rounded(.down), height: (natural.height * k).rounded(.down))
+        }
+        if holder.frame.size != shown { holder.setFrameSize(shown) }
+        if holder.bounds.size != natural { holder.setBoundsSize(natural) }
+        let w = max(shown.width, clip.width), h = max(shown.height, clip.height)
         doc.frame = NSRect(x: 0, y: 0, width: w, height: h)
-        let o = NSPoint(x: ((w - size.width) / 2).rounded(), y: ((h - size.height) / 2).rounded())
-        if c.frame.origin != o { c.setFrameOrigin(o) }
+        let o = NSPoint(x: ((w - shown.width) / 2).rounded(), y: ((h - shown.height) / 2).rounded())
+        if holder.frame.origin != o { holder.setFrameOrigin(o) }
     }
 }
 
@@ -653,32 +670,103 @@ final class BenchLayout {
     }
 }
 
-// ---------------------------------------------------------------- the MacBook Pro's own screen
-/// Marko, 13.12.2026: "Please open cloning benchmark only on the screen of the MacBook Pro, not on the BenQ, and do cloning on
-/// that screen." Every window of this app lives on the built-in display (the main screen only when there is none).
+// ---------------------------------------------------------------- screens
+/// Marko, 13.12.2026 (v6): "show me the benchmark for cloning the plugin and run it so it works on the left screen ... On the
+/// right screen, put a streaming test." Each window keeps the screen and frame it was last on (setFrameAutosaveName);
+/// a window whose screen is gone goes to the main display. Window > Move to screen, or the API (move_window), moves it.
 enum Screens {
-    static var builtIn: NSScreen? {
-        for sc in NSScreen.screens {
-            if let n = sc.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
-               CGDisplayIsBuiltin(CGDirectDisplayID(n.uint32Value)) != 0 { return sc }
-        }
-        return NSScreen.screens.first(where: { $0.localizedName.localizedCaseInsensitiveContains("built-in") })
-    }
-    static var target: NSScreen? { builtIn ?? NSScreen.main }
+    static func name(_ sc: NSScreen) -> String { sc.localizedName }
 
-    /// the window on the built-in screen: a remembered frame there is kept (fitted inside), anything else is moved and fitted
+    static func find(_ q: String) -> NSScreen? {
+        let all = NSScreen.screens
+        let k = q.lowercased()
+        if k == "main" { return all.first }
+        if k == "builtin" || k == "built-in" || k == "macbook" { return all.first(where: { isBuiltIn($0) }) }
+        if let n = Int(k), n >= 1, n <= all.count { return all[n - 1] }
+        return all.first(where: { $0.localizedName.lowercased().contains(k) })
+    }
+
+    static func isBuiltIn(_ sc: NSScreen) -> Bool {
+        if let n = sc.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+           CGDisplayIsBuiltin(CGDirectDisplayID(n.uint32Value)) != 0 { return true }
+        return sc.localizedName.localizedCaseInsensitiveContains("built-in")
+    }
+
+    /// keep the window where it was (fitted inside that screen); only when its screen is gone: the main display
     static func place(_ w: NSWindow, preferred: NSSize) {
-        guard let sc = target else { return }
-        let v = sc.visibleFrame
         var f = w.frame
         let mid = NSPoint(x: f.midX, y: f.midY)
-        if !v.contains(mid) {
+        let on = NSScreen.screens.first(where: { $0.frame.contains(mid) })
+        guard let sc = on ?? NSScreen.screens.first else { return }
+        let v = sc.visibleFrame
+        if on == nil {
             let size = NSSize(width: min(preferred.width, v.width), height: min(preferred.height, v.height))
             f = NSRect(x: v.midX - size.width / 2, y: v.midY - size.height / 2, width: size.width, height: size.height)
         }
+        f = fit(f, in: v)
+        if f != w.frame { w.setFrame(f, display: true) }
+    }
+
+    static func fit(_ r: NSRect, in v: NSRect) -> NSRect {
+        var f = r
         f.size.width = min(f.width, v.width); f.size.height = min(f.height, v.height)
         f.origin.x = max(v.minX, min(v.maxX - f.width, f.origin.x))
         f.origin.y = max(v.minY, min(v.maxY - f.height, f.origin.y))
-        if f != w.frame { w.setFrame(f, display: true) }
+        return f
+    }
+
+    /// to another screen: the same size (fitted), centred there; the autosaved frame remembers it
+    static func move(_ w: NSWindow, to sc: NSScreen) {
+        let v = sc.visibleFrame
+        let size = NSSize(width: min(w.frame.width, v.width), height: min(w.frame.height, v.height))
+        w.setFrame(NSRect(x: v.midX - size.width / 2, y: v.midY - size.height / 2, width: size.width, height: size.height), display: true)
+        w.saveFrame(usingName: w.frameAutosaveName)
+    }
+}
+
+/// Window > Move Desk / Bench to screen …: the screens by name, filled when the menu opens
+final class ScreenMenu: NSObject, NSMenuDelegate {
+    static let shared = ScreenMenu()
+    var desk: () -> NSWindow? = { nil }
+
+    func install() {
+        let main = NSMenu()
+        let appItem = NSMenuItem(); main.addItem(appItem)
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit \(APP_NAME)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        let winItem = NSMenuItem(); main.addItem(winItem)
+        let win = NSMenu(title: "Window")
+        win.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        win.addItem(NSMenuItem.separator())
+        for (t, tag) in [("Move Desk to screen", 1), ("Move Bench to screen", 2)] {
+            let it = NSMenuItem(title: t, action: nil, keyEquivalent: "")
+            let sub = NSMenu(title: t); sub.delegate = self
+            it.tag = tag
+            it.submenu = sub
+            win.addItem(it)
+        }
+        winItem.submenu = win
+        NSApp.mainMenu = main
+        NSApp.windowsMenu = win
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let tag = menu.title.contains("Bench") ? 2 : 1
+        for (i, sc) in NSScreen.screens.enumerated() {
+            let it = NSMenuItem(title: "\(i + 1)  \(sc.localizedName)\(i == 0 ? "  (main)" : "")", action: #selector(pick(_:)), keyEquivalent: "")
+            it.target = self
+            it.tag = tag * 100 + i
+            menu.addItem(it)
+        }
+    }
+
+    @objc func pick(_ it: NSMenuItem) {
+        let which = it.tag / 100, i = it.tag % 100
+        guard i < NSScreen.screens.count else { return }
+        let sc = NSScreen.screens[i]
+        if which == 1 { if let w = desk() { Screens.move(w, to: sc) } }
+        else { BenchController.shared.act(["cmd": "move_window", "window": "bench", "screen": String(i + 1)], .marko) }
     }
 }

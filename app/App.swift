@@ -8,7 +8,7 @@ import AppKit
 import SwiftUI
 import AVFoundation
 
-let VERSION = 5
+let VERSION = 6
 let APP_NAME = "Plugin Cloning Desk (Mantra)"
 
 @main
@@ -42,15 +42,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         w.titleVisibility = .hidden
         w.titlebarAppearsTransparent = true
         w.contentMinSize = NSSize(width: 1000, height: 640)
-        let hv = NSHostingView(rootView: DeskView(model: model))
-        hv.sizingOptions = []
-        w.contentView = hv
+        // v6: the log is a full-height column on the right (a divider, remembered), as on the bench
+        let split = BenchSplit(key: "desk.column", vertical: true, min0: 700, min1: 220, fromEnd: true, def: 380,
+                               hosted(DeskView(model: model)), hosted(LogPane(model: model).background(C.panel)))
+        w.contentView = split
         w.delegate = self
         w.center()
         w.setFrameAutosaveName("PluginCloningDeskMain")
-        Screens.place(w, preferred: NSSize(width: 1320, height: 860))       // the MacBook Pro's screen, never the BenQ
+        Screens.place(w, preferred: NSSize(width: 1320, height: 860))       // its last screen; the main display when that is gone
         window = w
+        ScreenMenu.shared.desk = { [weak self] in self?.window }
+        ScreenMenu.shared.install()
         w.makeKeyAndOrderFront(nil)
+        w.contentView?.layoutSubtreeIfNeeded()
+        DispatchQueue.main.async { split.restore() }
         NSApp.activate(ignoringOtherApps: true)
         enforceOneTitle()
         DispatchQueue.main.async { self.enforceOneTitle() }

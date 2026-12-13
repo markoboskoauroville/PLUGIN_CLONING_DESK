@@ -110,8 +110,6 @@ struct DeskView: View {
                 Rectangle().fill(C.line).frame(width: 1)
                 ParamsPane(model: model).frame(width: 300)
             }
-            Hairline()
-            LogPane(model: model).frame(height: 150)
             Text("© 2026 Mantra Production").font(.caption).foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.vertical, 6)
         }

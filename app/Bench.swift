@@ -56,6 +56,10 @@ final class BenchSide {
     var editorView: NSView?
     var editorVC: NSViewController?
     var editorNote = ""
+    var fit: Bool {                                       // the editor scaled to the pane (default on), remembered per side
+        get { UserDefaults.standard.object(forKey: "bench.fit.\(key)") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "bench.fit.\(key)") }
+    }
     var obsToken: AUParameterObserverToken?
     var tree: AUParameterTree?
     var snapshot: [AUParameterAddress: AUValue] = [:]     // last known value of every parameter (for "a → b" lines)
@@ -236,7 +240,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             w.contentView?.layoutSubtreeIfNeeded()
             DispatchQueue.main.async { lay.restore() }
         }
-        if let w = window { Screens.place(w, preferred: NSSize(width: 2300, height: 1300)) }    // every open: the built-in screen
+        if let w = window { Screens.place(w, preferred: NSSize(width: 2300, height: 1300)) }    // its last screen, or the main one
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         isOpen = true
@@ -259,7 +263,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     func closeWindow() { window?.close() }
 
     func resetLayout() {
-        if let w = window, let scr = Screens.target {
+        if let w = window, let scr = w.screen ?? NSScreen.screens.first {
             let v = scr.visibleFrame
             let sz = NSSize(width: min(2300, v.width), height: min(1300, v.height))
             w.setFrame(NSRect(x: v.midX - sz.width / 2, y: v.midY - sz.height / 2, width: sz.width, height: sz.height), display: true)
@@ -813,6 +817,18 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
                 text = "load \(s.title): \(s.component)"; keys = ["panel.\(s.key)"]
             }
         case "rescan": rescan(); text = "rescan the Audio Units"; keys = ["rescan"]
+        case "fit":
+            if let s = side(a) {
+                s.fit = BenchController.bool(a["on"], default: !s.fit)
+                text = "FIT \(s.title) editor \(s.fit ? "on (scaled to the pane)" : "off (own size, scrolls)")"; keys = ["fit.\(s.key)"]
+            }
+        case "move_window":
+            let q = (a["screen"] as? String) ?? (BenchController.num(a["screen"]).map { String(Int($0)) }) ?? "main"
+            let which = ((a["window"] as? String) ?? "bench").lowercased()
+            if let sc = Screens.find(q) {
+                let w: NSWindow? = which == "desk" || which == "main" ? NSApp.windows.first(where: { $0.frameAutosaveName == "PluginCloningDeskMain" }) : window
+                if let w { Screens.move(w, to: sc); text = "move \(which) to screen \(sc.localizedName)" } else { text = "move_window: no \(which) window" }
+            } else { text = "move_window: no screen \(q) (\(NSScreen.screens.map { $0.localizedName }.joined(separator: ", ")))" }
         default: text = "unknown command \(cmd)"
         }
         if !quiet && !text.isEmpty { addLog(src, text) }
@@ -918,7 +934,8 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
                 "match": match, "match_db": BenchController.j(clone.trimDb), "link": link, "fable_now": fableNow,
                 "engine_running": engine.isRunning, "engine_note": engineNote, "sample_rate": sr,
                 "peaks": ["vox": BenchController.j(progV), "guitar": BenchController.j(progG)],
-                "app_version": VERSION, "t": Date().timeIntervalSince1970]
+                "app_version": VERSION, "screen": window?.screen?.localizedName ?? "", "screens": NSScreen.screens.map { $0.localizedName },
+                "fit": ["orig": orig.fit, "clone": clone.fit], "t": Date().timeIntervalSince1970]
     }
 
     func postState(force: Bool) {
