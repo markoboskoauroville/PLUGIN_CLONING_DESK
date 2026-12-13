@@ -12,7 +12,10 @@ import CoreAudioKit
 import Accelerate
 import SwiftUI
 
-enum Src: String { case marko = "MARKO", fable = "FABLE", bench = "BENCH", desk = "DESK", link = "LINK", build = "BUILD", error = "ERROR" }
+enum Src: String { case marko = "MARKO", fable = "FABLE", bench = "BENCH", desk = "DESK", link = "LINK", build = "BUILD", error = "ERROR", djay = "DJAY" }
+
+/// v9: one section of the song (ours; djay Pro does not store sections)
+struct SongSection { let start: Double; let end: Double; let label: String; let kind: String; let bar: Int; let bars: Int }
 
 struct BenchLine: Identifiable {
     let id: Int
@@ -194,6 +197,21 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     @Published var stepEta = 0.0
     @Published var stepAt = Date()
     @Published var stepText = ""
+    // v9: the song through djay Pro (GET /bench/analysis; module djayan in DJAY_ANALYSIS_PRIVATE)
+    @Published var anKey = ""            // "8A · A minor"
+    @Published var anKeySrc = ""
+    @Published var anKeyOurs = ""
+    @Published var anBpm = 0.0
+    @Published var anBpmSrc = ""
+    @Published var anGridSrc = ""
+    @Published var anBusy = false
+    @Published var anStep = ""
+    @Published var anError = ""
+    @Published var anMix = ""
+    @Published var beats: [Double] = []
+    @Published var downbeats: [Double] = []
+    @Published var sections: [SongSection] = []
+    @Published var showGrid = true
     var layout: BenchLayout?
     weak var logView: LogColumn?
 
@@ -242,6 +260,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             DispatchQueue.main.async { lay.restore() }
         }
         if let w = window { Screens.place(w, preferred: NSSize(width: 2300, height: 1300)) }    // its last screen, or the main one
+        if beats.isEmpty && !anBusy { fetchAnalysis() }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         isOpen = true
@@ -839,6 +858,24 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
                 s.fit = BenchController.bool(a["on"], default: !s.fit)
                 text = "FIT \(s.title) editor \(s.fit ? "on (scaled to the pane)" : "off (own size, scrolls)")"; keys = ["fit.\(s.key)"]
             }
+        case "section":
+            var sec: SongSection? = nil
+            if let n = BenchController.num(a["n"]), Int(n) >= 1, Int(n) <= sections.count { sec = sections[Int(n) - 1] }
+            else if let lab = a["label"] as? String { sec = sections.first(where: { $0.label.lowercased() == lab.lowercased() }) }
+            else if let t = BenchController.num(a["s"]) { sec = sectionAt(t) }
+            if let sec {
+                regionStart = max(0, min(duration, sec.start)); regionEnd = max(0, min(duration, sec.end))
+                if !playing { position = sec.start; clock.pos = position }
+                let i = (sections.firstIndex(where: { $0.start == sec.start }) ?? 0) + 1
+                text = "section \(i) \(sec.label) (\(sec.kind)) \(hms(sec.start)) – \(hms(sec.end)), bars \(sec.bar)–\(sec.bar + sec.bars - 1) → region"
+                keys = ["lanes", "region", "sections"]
+            } else { text = sections.isEmpty ? "section: no analysis yet (DJAY ANALYSE)" : "section: no such section" }
+        case "grid":
+            showGrid = BenchController.bool(a["on"], default: !showGrid)
+            text = "BEAT GRID \(showGrid ? "shown" : "hidden")"; keys = ["grid"]
+        case "analysis":
+            let sub = ((a["do"] as? String) ?? (a["sub"] as? String) ?? "refresh").lowercased()
+            if sub == "show" { fetchAnalysis(); text = "" } else { requestAnalysis(force: BenchController.bool(a["force"], default: false)); text = "send the song to djay Pro (analysis)"; keys = ["analysis"] }
         case "move_window":
             let q = (a["screen"] as? String) ?? (BenchController.num(a["screen"]).map { String(Int($0)) }) ?? "main"
             let which = ((a["window"] as? String) ?? "bench").lowercased()
@@ -852,6 +889,69 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         if src == .fable { flashKeys(keys) }
         objectWillChange.send()
         postState(force: true)
+    }
+
+    // ---------------------------------------------------------------- v9: djay Pro analysis
+    func requestAnalysis(force: Bool) {
+        guard let d = desk else { return }
+        anBusy = true; anError = ""; anStep = "sending the song to djay Pro"
+        d.post("/bench/analysis", ["send": true, "force": force]) { [weak self] j in
+            if let r = j["result"] as? [String: Any], r["busy"] as? Bool == true { self?.anStep = r["step"] as? String ?? "busy" }
+        }
+    }
+
+    /// GET /bench/analysis: key, BPM, beat grid, sections (each with its source)
+    func fetchAnalysis() {
+        guard let d = desk, let u = URL(string: d.base + "/bench/analysis?full=1") else { return }
+        var r = URLRequest(url: u); r.timeoutInterval = 20
+        URLSession.shared.dataTask(with: r) { data, _, _ in
+            let j = (data.flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+            guard let res = j["result"] as? [String: Any] else { return }
+            DispatchQueue.main.async { self.applyAnalysis(res) }
+        }.resume()
+    }
+
+    func applyAnalysis(_ r: [String: Any]) {
+        anBusy = r["busy"] as? Bool ?? false
+        anStep = r["step"] as? String ?? ""
+        anError = r["error"] as? String ?? ""
+        guard r["ready"] as? Bool == true else { return }
+        let first = beats.isEmpty
+        if let k = r["key"] as? [String: Any] {
+            anKey = "\(k["camelot"] as? String ?? "?") · \(k["name"] as? String ?? "?")"; anKeySrc = k["source"] as? String ?? ""
+        }
+        if let k = r["key_ours"] as? [String: Any] { anKeyOurs = "\(k["camelot"] as? String ?? "?") · \(k["name"] as? String ?? "?")" }
+        if let b = r["bpm"] as? [String: Any] { anBpm = BenchController.num(b["value"]) ?? 0; anBpmSrc = b["source"] as? String ?? "" }
+        if let g = r["beatgrid"] as? [String: Any] {
+            beats = (g["beats"] as? [Any] ?? []).compactMap { BenchController.num($0) }
+            downbeats = (g["downbeats"] as? [Any] ?? []).compactMap { BenchController.num($0) }
+            anGridSrc = g["source"] as? String ?? ""
+        }
+        sections = (r["sections"] as? [[String: Any]] ?? []).compactMap { s in
+            guard let a = BenchController.num(s["start"]), let e = BenchController.num(s["end"]) else { return nil }
+            return SongSection(start: a, end: e, label: s["label"] as? String ?? "?", kind: s["kind"] as? String ?? "",
+                               bar: Int(BenchController.num(s["bar"]) ?? 0), bars: Int(BenchController.num(s["bars"]) ?? 0))
+        }
+        anMix = (r["mix"] as? String).map { ($0 as NSString).lastPathComponent } ?? ""
+        if first && !beats.isEmpty {
+            addLog(.djay, "\(anKey) [\(anKeySrc)] · \(String(format: "%.1f", anBpm)) BPM [\(anBpmSrc)] · \(downbeats.count) bars · \(sections.count) sections [ours]")
+        }
+        postState(force: true)
+    }
+
+    func sectionAt(_ t: Double) -> SongSection? { sections.first(where: { t >= $0.start && t < $0.end }) }
+
+    /// (bar, beat in bar) at time t, from the grid
+    func barBeat(_ t: Double) -> (Int, Int)? {
+        guard !downbeats.isEmpty, t >= downbeats[0] else { return nil }
+        var lo = 0, hi = downbeats.count - 1
+        while lo < hi { let m = (lo + hi + 1) / 2; if downbeats[m] <= t { lo = m } else { hi = m - 1 } }
+        let d0 = downbeats[lo]
+        var bi = 0, bh = beats.count - 1
+        while bi < bh { let m = (bi + bh + 1) / 2; if beats[m] <= t { bi = m } else { bh = m - 1 } }
+        var di = 0, dh = beats.count - 1
+        while di < dh { let m = (di + dh + 1) / 2; if beats[m] <= d0 { di = m } else { dh = m - 1 } }
+        return (lo + 1, max(0, bi - di) + 1)
     }
 
     func flashKeys(_ keys: [String]) {
@@ -902,6 +1002,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     private var lastMatch = 0.0
+    private var lastAnFetch = 0.0
     private func tick() {
         flushChanges()
         if playing { clock.pos = currentPos() }
@@ -910,6 +1011,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         let now = Date().timeIntervalSince1970
         if match && now - lastMatch > 0.5 { lastMatch = now; matchStep(full: false) }
         if now - lastPost > 0.5 { postState(force: false) }
+        if isOpen && (anBusy ? now - lastAnFetch > 3 : (beats.isEmpty && now - lastAnFetch > 10)) { lastAnFetch = now; fetchAnalysis() }
     }
 
     private func matchStep(full: Bool) {
@@ -942,6 +1044,11 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
 
     func stateDict() -> [String: Any] {
         let pos = playing ? currentPos() : position
+        var an: [String: Any] = ["key": anKey, "key_source": anKeySrc, "key_ours": anKeyOurs, "bpm": BenchController.j(anBpm), "bpm_source": anBpmSrc]
+        an["grid_source"] = anGridSrc; an["bars"] = downbeats.count; an["sections"] = sections.count
+        an["busy"] = anBusy; an["step"] = anStep; an["grid_shown"] = showGrid; an["mix"] = anMix
+        an["bar_now"] = barBeat(pos).map { "\($0.0).\($0.1)" } ?? ""
+        an["section_now"] = sectionAt(pos).map { "\($0.label) \($0.kind)" } ?? ""
         var region: Any = NSNull()
         if let a = regionStart, let e = regionEnd { region = [BenchController.j(a), BenchController.j(e)] as [Any] }
         return ["open": isOpen, "playing": playing, "position_s": BenchController.j(pos), "duration_s": BenchController.j(duration),
@@ -952,7 +1059,9 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
                 "engine_running": engine.isRunning, "engine_note": engineNote, "sample_rate": sr,
                 "peaks": ["vox": BenchController.j(progV), "guitar": BenchController.j(progG)],
                 "app_version": VERSION, "screen": window?.screen?.localizedName ?? "", "screens": NSScreen.screens.map { $0.localizedName },
-                "fit": ["orig": orig.fit, "clone": clone.fit], "tab": tab, "t": Date().timeIntervalSince1970]
+                "fit": ["orig": orig.fit, "clone": clone.fit], "tab": tab,
+                "analysis": an,
+"t": Date().timeIntervalSince1970]
     }
 
     func postState(force: Bool) {

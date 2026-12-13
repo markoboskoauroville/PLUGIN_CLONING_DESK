@@ -321,6 +321,8 @@ final class DeskModel: ObservableObject {
                 }
             case "bench.log":
                 if DeskModel.dbl(e["t"]) >= BenchController.launchedAt { BenchController.shared.remoteLog(e["args"] as? [String: Any] ?? [:]) }
+            case "bench.analysis":
+                BenchController.shared.fetchAnalysis()
             case "bench.step":
                 if DeskModel.dbl(e["t"]) >= BenchController.launchedAt { BenchController.shared.remoteStep(e["args"] as? [String: Any] ?? [:]) }
             default: break
@@ -358,7 +360,7 @@ final class DeskModel: ObservableObject {
         case "window.connected", "window.disconnected", "server.started": return type == "server.started" ? "desk service started on port \(s("port"))" : ""
         case "run.started", "run.finished", "desk.plugin", "desk.loading", "run.stopping": return ""
         case "bench.cmd": return "bench: \(str((e["args"] as? [String: Any])?["cmd"])) (by API)"
-        case "bench.log", "bench.step": return ""
+        case "bench.log", "bench.step", "bench.analysis": return ""
         default: return type
         }
     }

@@ -58,6 +58,15 @@ struct ControlBar: View {
                 b.act(["cmd": "tab", "name": "desk"], .marko)
             }
             Rectangle().fill(C.line).frame(width: 1, height: 36)
+            SongChip(b: b)
+            BenchButton(label: b.anBusy ? "DJAY …" : "DJAY ANALYSE", on: b.anBusy, color: C.amber, flashing: b.flash.contains("analysis"),
+                        enabled: !b.anBusy) {
+                b.act(["cmd": "analysis", "do": "refresh"], .marko)
+            }
+            BenchButton(label: "GRID", on: b.showGrid, color: C.accent, flashing: b.flash.contains("grid"), enabled: !b.beats.isEmpty) {
+                b.act(["cmd": "grid"], .marko)
+            }
+            Rectangle().fill(C.line).frame(width: 1, height: 36)
             Text("LISTEN").font(ui(12, .bold)).foregroundColor(C.dim)
             BenchButton(label: "A · ORIGINAL", on: b.listening == "orig", color: BC.a, flashing: b.flash.contains("listen.orig")) {
                 b.act(["cmd": "listen", "side": "orig"], .marko)
@@ -94,6 +103,41 @@ struct ControlBar: View {
         }
         .padding(.horizontal, 14).frame(height: 62)
     }
+}
+
+// ---------------------------------------------------------------- v9: the song as djay Pro hears it: key · BPM, with sources
+struct SongChip: View {
+    @ObservedObject var b: BenchController
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            if b.anKey.isEmpty {
+                Text(b.anBusy ? "djay Pro: \(b.anStep)" : (b.anError.isEmpty ? "song: not analysed yet" : "djay: \(b.anError)"))
+                    .font(ui(12, .semibold)).foregroundColor(b.anError.isEmpty ? C.dim : C.red).lineLimit(1).frame(maxWidth: 360, alignment: .leading)
+            } else {
+                Text("\(b.anKey) · \(String(format: "%.1f", b.anBpm)) BPM").font(mono(15, .bold)).foregroundColor(C.amber).lineLimit(1)
+                Text(srcLine).font(ui(10)).foregroundColor(C.dim).lineLimit(1)
+            }
+        }
+        .padding(.horizontal, 10).padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color.black.opacity(0.35)))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(b.flash.contains("analysis") ? BC.flash : C.line, lineWidth: 1))
+        .help(b.anMix.isEmpty ? "the song through djay Pro" : "djay Pro analysed: \(b.anMix)")
+    }
+    var srcLine: String {
+        var t = "key \(b.anKeySrc) · bpm \(b.anBpmSrc) · grid \(b.anGridSrc) · sections ours"
+        if !b.anKeyOurs.isEmpty && b.anKeyOurs != b.anKey { t += " · ours hears \(b.anKeyOurs)" }
+        if b.anBusy { t = "refreshing: \(b.anStep)" }
+        return t
+    }
+}
+
+/// a colour per section letter (A, B, C ...)
+func sectionColor(_ label: String) -> Color {
+    let pal: [Color] = [Color(red: 0.30, green: 0.62, blue: 0.95), Color(red: 0.95, green: 0.55, blue: 0.25), Color(red: 0.45, green: 0.80, blue: 0.45),
+                        Color(red: 0.80, green: 0.45, blue: 0.85), Color(red: 0.95, green: 0.80, blue: 0.30), Color(red: 0.35, green: 0.80, blue: 0.80),
+                        Color(red: 0.90, green: 0.40, blue: 0.50), Color(red: 0.65, green: 0.65, blue: 0.65)]
+    let v = Int(label.unicodeScalars.first?.value ?? 65) - 65
+    return pal[((v % pal.count) + pal.count) % pal.count]
 }
 
 // ---------------------------------------------------------------- one half: ORIGINAL or CLONE
@@ -252,6 +296,12 @@ struct TransportBar: View {
             }
             BenchButton(label: "■  STOP", flashing: b.flash.contains("stop"), big: true) { b.act(["cmd": "stop"], .marko) }
             Text("\(hms(clock.pos))  /  \(hms(b.duration))").font(mono(22, .semibold)).frame(width: 250, alignment: .leading)
+            if !b.downbeats.isEmpty {
+                let sec: SongSection? = b.sectionAt(clock.pos)
+                let line: String = barLine(b.barBeat(clock.pos), sec)
+                let col: Color = sec != nil ? sectionColor(sec!.label) : C.dim
+                Text(line).font(mono(15, .semibold)).foregroundColor(col).frame(width: 200, alignment: .leading)
+            }
             BenchButton(label: "LOOP", on: b.loop, color: C.accent, flashing: b.flash.contains("loop")) { b.act(["cmd": "loop"], .marko) }
             Text(b.regionStart != nil ? "region \(hms(b.regionStart!)) – \(hms(b.regionEnd ?? 0))" : "no region (drag on a lane)")
                 .font(mono(13)).foregroundColor(b.flash.contains("region") ? BC.flash : C.dim)
@@ -266,13 +316,22 @@ struct TransportBar: View {
 }
 
 
+func barLine(_ bb: (Int, Int)?, _ sec: SongSection?) -> String {
+    var t = "bar –"
+    if let bb { t = "bar \(bb.0).\(bb.1)" }
+    if let sec { t += "  ·  \(sec.label) \(sec.kind)" }
+    return t
+}
+
 // ---------------------------------------------------------------- one waveform lane (the first carries the time ruler)
 struct LaneView: View {
     @ObservedObject var b: BenchController
     @ObservedObject var clock: BenchClock
     let idx: Int
     let labelW: CGFloat = 96
-    var rulerH: CGFloat { idx == 0 ? 22 : 0 }
+    var timeH: CGFloat { idx == 0 ? 22 : 0 }
+    var secH: CGFloat { idx == 0 && !b.sections.isEmpty ? 22 : 0 }     // v9: the section band under the time ruler
+    var rulerH: CGFloat { timeH + secH }
 
     var body: some View {
         GeometryReader { g in
@@ -292,7 +351,9 @@ struct LaneView: View {
                         }
                         .onEnded { v in
                             let a = t(v.startLocation.x, w), e = t(v.location.x, w)
-                            if abs(v.location.x - v.startLocation.x) < 4 { b.act(["cmd": "seek", "s": a], .marko) }
+                            if abs(v.location.x - v.startLocation.x) < 4 && secH > 0 && v.startLocation.y >= timeH && v.startLocation.y < rulerH {
+                                b.act(["cmd": "section", "s": a], .marko)          // a click on a section block: its region
+                            } else if abs(v.location.x - v.startLocation.x) < 4 { b.act(["cmd": "seek", "s": a], .marko) }
                             else { b.act(["cmd": "region", "start_s": min(a, e), "end_s": max(a, e)], .marko) }
                             clock.dragA = nil; clock.dragB = nil
                         })
@@ -326,6 +387,29 @@ struct LaneView: View {
         return labelW + CGFloat((t - b.viewStart) / span) * w
     }
 
+    /// v9: the beat grid (beats faint, downbeats strong; at wide zoom every n-th bar, phrases of 4 n stronger)
+    func drawGrid(_ ctx: GraphicsContext, w: CGFloat, top: CGFloat, h: CGFloat, span: Double) {
+        let pxBeat = Double(w) * (60.0 / b.anBpm) / span
+        let pxBar = pxBeat * 4
+        if pxBeat >= 7 {
+            var p = Path()
+            for t in b.beats where t >= b.viewStart && t <= b.viewEnd { p.addRect(CGRect(x: x(t, w), y: top, width: 1, height: h)) }
+            ctx.fill(p, with: .color(Color.white.opacity(0.10)))
+        }
+        var n = 1
+        while Double(n) * pxBar < 7 && n < 1024 { n *= 2 }
+        var p1 = Path(), p2 = Path()
+        for (i, t) in b.downbeats.enumerated() where i % n == 0 && t >= b.viewStart && t <= b.viewEnd {
+            let r = CGRect(x: x(t, w), y: top, width: 1, height: h)
+            if (i / n) % 4 == 0 { p2.addRect(r) } else { p1.addRect(r) }
+            if idx == 0 && Double(n) * pxBar >= 34 {
+                ctx.draw(Text("\(i + 1)").font(mono(9)).foregroundColor(C.amber.opacity(0.8)), at: CGPoint(x: x(t, w) + 2, y: top + 1), anchor: .topLeading)
+            }
+        }
+        ctx.fill(p1, with: .color(C.amber.opacity(0.22)))
+        ctx.fill(p2, with: .color(C.amber.opacity(0.45)))
+    }
+
     func draw(_ ctx: GraphicsContext, _ size: CGSize, w: CGFloat) {
         let span = max(0.001, b.viewEnd - b.viewStart)
         if idx == 0 {
@@ -335,11 +419,28 @@ struct LaneView: View {
             var tk = (b.viewStart / step).rounded(.up) * step
             while tk <= b.viewEnd {
                 let px = x(tk, w)
-                ctx.fill(Path(CGRect(x: px, y: rulerH - 7, width: 1, height: 7)), with: .color(C.dim))
+                ctx.fill(Path(CGRect(x: px, y: timeH - 7, width: 1, height: 7)), with: .color(C.dim))
                 ctx.draw(Text(hms(tk)).font(mono(10)).foregroundColor(C.dim), at: CGPoint(x: px + 3, y: 2), anchor: .topLeading)
                 tk += step
             }
-            ctx.fill(Path(CGRect(x: labelW, y: rulerH - 1, width: w, height: 1)), with: .color(C.line))
+            ctx.fill(Path(CGRect(x: labelW, y: timeH - 1, width: w, height: 1)), with: .color(C.line))
+            if secH > 0 {                                       // section blocks: click one to loop it
+                for (i, sc) in b.sections.enumerated() {
+                    let x0 = max(labelW, x(sc.start, w)), x1 = min(labelW + w, x(sc.end, w))
+                    guard x1 > x0 else { continue }
+                    let col = sectionColor(sc.label)
+                    let r = CGRect(x: x0, y: timeH + 2, width: max(1, x1 - x0 - 1), height: secH - 4)
+                    ctx.fill(Path(roundedRect: r, cornerRadius: 3), with: .color(col.opacity(sc.kind == "break" || sc.kind == "intro" || sc.kind == "outro" ? 0.35 : 0.6)))
+                    if let ra = b.regionStart, let rb = b.regionEnd, abs(ra - sc.start) < 0.01, abs(rb - sc.end) < 0.01 {
+                        ctx.stroke(Path(roundedRect: r, cornerRadius: 3), with: .color(.white), lineWidth: 1.5)
+                    }
+                    if x1 - x0 > 22 {
+                        let t = x1 - x0 > 110 ? "\(i + 1) \(sc.label) · \(sc.kind) · bar \(sc.bar)" : (x1 - x0 > 50 ? "\(sc.label) \(sc.kind)" : sc.label)
+                        var c2 = ctx; c2.clip(to: Path(r))
+                        c2.draw(Text(t).font(ui(10, .bold)).foregroundColor(.black), at: CGPoint(x: x0 + 4, y: timeH + secH / 2), anchor: .leading)
+                    }
+                }
+            }
         }
         let h = size.height - rulerH
         var ra = b.regionStart, rb = b.regionEnd
@@ -352,6 +453,7 @@ struct LaneView: View {
                 ctx.fill(Path(CGRect(x: x1 - 1, y: rulerH, width: 1, height: h)), with: .color(C.accent))
             }
         }
+        if b.showGrid && !b.beats.isEmpty && b.anBpm > 0 { drawGrid(ctx, w: w, top: rulerH, h: h, span: span) }
         let pk = idx == 0 ? b.peaksV : b.peaksG
         let cols = pk.count / 2
         let mid = rulerH + h / 2
@@ -483,6 +585,7 @@ final class LogColumn: NSView {
         case "BUILD": return NSColor(calibratedRed: 0.30, green: 0.80, blue: 1.0, alpha: 1)
         case "ERROR": return NSColor(calibratedRed: 1.0, green: 0.36, blue: 0.36, alpha: 1)
         case "LINK": return NSColor(calibratedRed: 0.75, green: 0.55, blue: 1.0, alpha: 1)
+        case "DJAY": return NSColor(calibratedRed: 1.0, green: 0.45, blue: 0.75, alpha: 1)
         default: return NSColor(white: 0.62, alpha: 1)
         }
     }
