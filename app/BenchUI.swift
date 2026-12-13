@@ -4,6 +4,7 @@
 // ETA, then every line of the bench's event bus (newest at the bottom). A control Fable touches flashes orange.
 import AppKit
 import SwiftUI
+import Combine
 
 enum BC {
     static let a = Color(red: 0.25, green: 0.78, blue: 1.0)       // ORIGINAL, side A
@@ -51,6 +52,7 @@ struct ControlBar: View {
     var bar: some View {
         HStack(spacing: 10) {
             Color.clear.frame(width: 62)
+            PanelToggles(p: b.panels)                            // v11: show / hide each panel (Resolve's top-left boxes)
             BenchButton(label: "A | B  BENCH", on: b.tab == "bench", color: C.accent, flashing: b.flash.contains("tab")) {
                 b.act(["cmd": "tab", "name": "bench"], .marko)
             }
@@ -124,7 +126,7 @@ struct SongChip: View {
         .help(b.anMix.isEmpty ? "the song through djay Pro" : "djay Pro analysed: \(b.anMix)")
     }
     var srcLine: String {
-        var t = "key \(b.anKeySrc) · bpm \(b.anBpmSrc) · grid \(b.anGridSrc) · sections ours"
+        var t = "key \(b.anKeySrc) · bpm \(b.anBpmSrc) · grid \(b.anGridSrc) · sections \(b.sectionsSrc.isEmpty ? "djay: not read yet" : "djay")"
         if !b.anKeyOurs.isEmpty && b.anKeyOurs != b.anKey { t += " · ours hears \(b.anKeyOurs)" }
         if b.anBusy { t = "refreshing: \(b.anStep)" }
         return t
@@ -133,6 +135,21 @@ struct SongChip: View {
 
 /// a colour per section letter (A, B, C ...)
 func sectionColor(_ label: String) -> Color {
+    // djay's section types, coloured by eye like djay's screen (13.12.2026)
+    switch label.lowercased() {
+    case "intro", "in": return Color(red: 0.25, green: 0.55, blue: 0.95)
+    case "verse": return Color(red: 0.30, green: 0.75, blue: 0.40)
+    case "pre-chorus", "post-chorus": return Color(red: 0.85, green: 0.55, blue: 0.60)
+    case "chorus": return Color(red: 0.90, green: 0.30, blue: 0.45)
+    case "bridge": return Color(red: 0.75, green: 0.50, blue: 0.90)
+    case "buildup": return Color(red: 0.95, green: 0.65, blue: 0.20)
+    case "drop": return Color(red: 0.95, green: 0.35, blue: 0.20)
+    case "break", "breakdown": return Color(red: 0.55, green: 0.55, blue: 0.70)
+    case "groove", "instrumental": return Color(red: 0.30, green: 0.75, blue: 0.75)
+    case "outro", "out": return Color(red: 0.25, green: 0.45, blue: 0.85)
+    case "trim": return Color(white: 0.35)
+    default: break
+    }
     let pal: [Color] = [Color(red: 0.30, green: 0.62, blue: 0.95), Color(red: 0.95, green: 0.55, blue: 0.25), Color(red: 0.45, green: 0.80, blue: 0.45),
                         Color(red: 0.80, green: 0.45, blue: 0.85), Color(red: 0.95, green: 0.80, blue: 0.30), Color(red: 0.35, green: 0.80, blue: 0.80),
                         Color(red: 0.90, green: 0.40, blue: 0.50), Color(red: 0.65, green: 0.65, blue: 0.65)]
@@ -153,6 +170,8 @@ struct SidePanel: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 10) {
                 Text("\(s.letter) · \(s.title)").font(ui(24, .heavy)).foregroundColor(col).lineLimit(1).fixedSize()
+                    .maximizes(b.panels, s.key == "orig" ? "ORIGINAL" : "CLONE")
+                ExpandButton(p: b.panels, name: s.key == "orig" ? "ORIGINAL" : "CLONE")
                 if listening {
                     Text("LISTENING").font(ui(13, .heavy)).foregroundColor(.black).fixedSize()
                         .padding(.horizontal, 8).padding(.vertical, 3).background(RoundedRectangle(cornerRadius: 4).fill(col))
@@ -310,6 +329,7 @@ struct TransportBar: View {
             }
             BenchButton(label: "ZOOM OUT") { b.viewStart = 0; b.viewEnd = max(1, b.duration) }
             Text("click a lane to seek, drag to select a region").font(ui(11)).foregroundColor(C.dim)
+            SongDataSlot(p: b.panels, b: b)                      // v11: SONG DATA, after the zoom controls
         }
         .padding(.horizontal, 14).frame(height: 64)
     }
@@ -319,7 +339,7 @@ struct TransportBar: View {
 func barLine(_ bb: (Int, Int)?, _ sec: SongSection?) -> String {
     var t = "bar –"
     if let bb { t = "bar \(bb.0).\(bb.1)" }
-    if let sec { t += "  ·  \(sec.label) \(sec.kind)" }
+    if let sec { t += "  ·  \(sec.label)" }
     return t
 }
 
@@ -330,7 +350,7 @@ struct LaneView: View {
     let idx: Int
     let labelW: CGFloat = 96
     var timeH: CGFloat { idx == 0 ? 22 : 0 }
-    var secH: CGFloat { idx == 0 && !b.sections.isEmpty ? 22 : 0 }     // v9: the section band under the time ruler
+    var secH: CGFloat { idx == 0 && (!b.sections.isEmpty || !b.anKey.isEmpty) ? 22 : 0 }   // the section band: djay's only (v11)
     var rulerH: CGFloat { timeH + secH }
 
     var body: some View {
@@ -370,7 +390,10 @@ struct LaneView: View {
         let empty = (idx == 0 ? b.peaksV : b.peaksG).isEmpty
         let missing = (idx == 0 ? b.voxPath : b.guitarPath).isEmpty
         return VStack(alignment: .leading, spacing: 4) {
-            Text(name).font(ui(15, .heavy))
+            HStack(spacing: 4) {
+                Text(name).font(ui(15, .heavy)).maximizes(b.panels, "TIMELINE")
+                if idx == 0 { ExpandButton(p: b.panels, name: "TIMELINE") }
+            }
             if missing { Text("no file").font(ui(10)).foregroundColor(C.dim) }
             else if empty { Text("reading \(Int(prog * 100)) %").font(ui(10)).foregroundColor(C.amber) }
         }
@@ -424,18 +447,22 @@ struct LaneView: View {
                 tk += step
             }
             ctx.fill(Path(CGRect(x: labelW, y: timeH - 1, width: w, height: 1)), with: .color(C.line))
-            if secH > 0 {                                       // section blocks: click one to loop it
+            if secH > 0 && b.sections.isEmpty {
+                ctx.draw(Text("djay sections not read yet  (djayan analyze --djay-sections)").font(ui(11, .semibold)).foregroundColor(C.amber),
+                         at: CGPoint(x: labelW + 8, y: timeH + secH / 2), anchor: .leading)
+            }
+            if secH > 0 {                                       // section blocks (djay's): click one to loop it
                 for (i, sc) in b.sections.enumerated() {
                     let x0 = max(labelW, x(sc.start, w)), x1 = min(labelW + w, x(sc.end, w))
                     guard x1 > x0 else { continue }
                     let col = sectionColor(sc.label)
                     let r = CGRect(x: x0, y: timeH + 2, width: max(1, x1 - x0 - 1), height: secH - 4)
-                    ctx.fill(Path(roundedRect: r, cornerRadius: 3), with: .color(col.opacity(sc.kind == "break" || sc.kind == "intro" || sc.kind == "outro" ? 0.35 : 0.6)))
+                    ctx.fill(Path(roundedRect: r, cornerRadius: 3), with: .color(col.opacity(0.7)))
                     if let ra = b.regionStart, let rb = b.regionEnd, abs(ra - sc.start) < 0.01, abs(rb - sc.end) < 0.01 {
                         ctx.stroke(Path(roundedRect: r, cornerRadius: 3), with: .color(.white), lineWidth: 1.5)
                     }
                     if x1 - x0 > 22 {
-                        let t = x1 - x0 > 110 ? "\(i + 1) \(sc.label) · \(sc.kind) · bar \(sc.bar)" : (x1 - x0 > 50 ? "\(sc.label) \(sc.kind)" : sc.label)
+                        let t = x1 - x0 > 110 ? "\(i + 1) \(sc.label) · djay" : sc.label
                         var c2 = ctx; c2.clip(to: Path(r))
                         c2.draw(Text(t).font(ui(10, .bold)).foregroundColor(.black), at: CGPoint(x: x0 + 4, y: timeH + secH / 2), anchor: .leading)
                     }
@@ -485,7 +512,12 @@ struct ColumnHeader: View {
     @ObservedObject var desk: DeskModel
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("WHAT FABLE DOES  ·  every action, by mouse or by API").font(ui(10, .semibold)).foregroundColor(C.dim)
+            HStack {
+                Text("WHAT FABLE DOES  ·  every action, by mouse or by API").font(ui(10, .semibold)).foregroundColor(C.dim)
+                    .maximizes(b.panels, "LOG")
+                Spacer(minLength: 4)
+                ExpandButton(p: b.panels, name: "LOG")
+            }
             Text("FABLE NOW:").font(ui(16, .heavy)).foregroundColor(b.flash.contains("fable") ? BC.flash : C.accent)
             Text(b.fableNow).font(ui(18, .semibold)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             TimelineView(.periodic(from: Date(), by: 1.0)) { ctx in
@@ -522,9 +554,13 @@ struct ColumnHeader: View {
 // ---------------------------------------------------------------- the log column (AppKit text: selectable, fast)
 final class LogColumn: NSView {
     let headH: CGFloat = 170
-    let monH: CGFloat = 330                 // v10: the MONITOR strip at the bottom (AAM's strip), always visible
+    var monH: CGFloat { monBig ? 330 : 40 }  // v11: one compact row; ⤢ = the full AAM strip (v10)
+    var showLog = true { didSet { needsLayout = true } }
+    var showMon = true { didSet { needsLayout = true } }
+    var monBig = false { didSet { if monBig != oldValue { monitor.isHidden = !monBig; monitorRow.isHidden = monBig; needsLayout = true } } }
     let header: NSView
     let monitor: NSView
+    let monitorRow: NSView
     let scroll: NSScrollView
     let tv: NSTextView
     let jump = NSButton(title: "↓ jump to newest", target: nil, action: nil)
@@ -539,6 +575,9 @@ final class LogColumn: NSView {
         let mh = NSHostingView(rootView: MonitorPanel(b: b))
         mh.sizingOptions = []
         monitor = mh
+        let mr = NSHostingView(rootView: MonitorRow(b: b))
+        mr.sizingOptions = []
+        monitorRow = mr
         let sv = NSTextView.scrollableTextView()
         scroll = sv
         tv = sv.documentView as! NSTextView
@@ -555,6 +594,8 @@ final class LogColumn: NSView {
         addSubview(header)
         addSubview(scroll)
         addSubview(monitor)
+        addSubview(monitorRow)
+        monitor.isHidden = true
         addSubview(jump)
         jump.target = self
         jump.action = #selector(jumpNow)
@@ -569,12 +610,18 @@ final class LogColumn: NSView {
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height
-        header.frame = NSRect(x: 0, y: 0, width: w, height: headH)
-        let mH = min(monH, max(0, h - headH - 80))
-        scroll.frame = NSRect(x: 0, y: headH, width: w, height: max(0, h - headH - mH))
-        monitor.frame = NSRect(x: 0, y: h - mH, width: w, height: mH)
+        let hH = showLog ? headH : 0
+        header.isHidden = !showLog; scroll.isHidden = !showLog
+        header.frame = NSRect(x: 0, y: 0, width: w, height: hH)
+        var mH: CGFloat = showMon ? (showLog ? min(monH, max(0, h - hH - 80)) : h) : 0
+        if showMon && !showLog && !monBig { mH = min(h, 40) }
+        scroll.frame = NSRect(x: 0, y: hH, width: w, height: max(0, h - hH - mH))
+        let mv = monBig ? monitor : monitorRow
+        monitor.isHidden = !(showMon && monBig); monitorRow.isHidden = !(showMon && !monBig)
+        mv.frame = NSRect(x: 0, y: showLog ? h - mH : 0, width: w, height: mH)
         jump.sizeToFit()
-        jump.frame.origin = NSPoint(x: max(4, w - jump.frame.width - 22), y: max(headH, h - mH - jump.frame.height - 10))
+        jump.frame.origin = NSPoint(x: max(4, w - jump.frame.width - 22), y: max(hH, h - mH - jump.frame.height - 10))
+        if !showLog { jump.isHidden = true }
     }
 
     var atBottom: Bool {
@@ -649,6 +696,8 @@ final class BenchSplit: NSView {
     let handle = DividerHandle()
     let thickness: CGFloat = 7
     private var value: Double                 // fromEnd: the second pane's size in points; else the first pane's fraction
+    var show = 3 { didSet { if show != oldValue { needsLayout = true } } }          // v11: bit 0 = pane a shown, bit 1 = pane b
+    var forceB: CGFloat? { didSet { if forceB != oldValue { needsLayout = true } } } // v11: pane b gets exactly this size
     private let a: NSView
     private let b: NSView
 
@@ -678,7 +727,12 @@ final class BenchSplit: NSView {
 
     override func layout() {
         super.layout()
-        let p = position, t = thickness, bd = bounds
+        var p = position, t = thickness
+        let bd = bounds
+        a.isHidden = show & 1 == 0; b.isHidden = show & 2 == 0
+        handle.isHidden = show != 3 || forceB != nil
+        if show == 1 { p = total; t = 0 } else if show == 2 { p = 0; t = 0 }
+        else if let f = forceB { p = max(0, total - f); t = 0 }
         if isVertical {
             a.frame = NSRect(x: 0, y: 0, width: p, height: bd.height)
             handle.frame = NSRect(x: p, y: 0, width: t, height: bd.height)
@@ -773,14 +827,39 @@ final class BenchLayout {
 
     func showTab(_ t: String) { tabs.show(t == "desk" ? 1 : 0) }
     let splits: [BenchSplit]
+    var editors: BenchSplit!, songLanes: BenchSplit!, rowsS: BenchSplit!, col: LogColumn!
+    private var sub: AnyCancellable?
+
+    /// v11: the panel toggles and expand applied to the splits (Panels.visible)
+    func apply(_ p: Panels) {
+        let v = p.visible
+        let O = v.contains("ORIGINAL"), Cl = v.contains("CLONE"), S = v.contains("SONG"), T = v.contains("TIMELINE")
+        let L = v.contains("LOG"), M = v.contains("MONITOR")
+        editors.show = (O ? 1 : 0) | (Cl ? 2 : 0)
+        if editors.show == 0 { editors.show = 3 }
+        songLanes.show = (S ? 1 : 0) | (T ? 2 : 0)
+        if songLanes.show == 0 { songLanes.show = 3 }
+        let top = O || Cl, bot = S || T
+        rowsS.show = top ? 3 : 2
+        rowsS.forceB = (top && !bot) ? 64 : nil
+        let leftOn = top || bot || !(L || M)
+        // the left side always keeps its control bar (the panel boxes live there): with nothing else on it, it shrinks
+        root.show = (L || M) ? 3 : 1
+        root.forceB = leftOn ? nil : max(300, root.bounds.width - 620)
+        if !leftOn { rowsS.show = 2; rowsS.forceB = nil; songLanes.show = 3 }
+        col.showLog = L; col.showMon = M
+        col.monBig = M && (p.expanded == "MONITOR" || p.maxed == "MONITOR")
+    }
 
     init(b: BenchController) {
         let lanes = BenchSplit(key: "lanes", vertical: false, min0: 60, min1: 40, def: 0.5,
                                hosted(LaneView(b: b, clock: b.clock, idx: 0)), hosted(LaneView(b: b, clock: b.clock, idx: 1)))
-        let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock)), lanes, headH: 64)
+        let songAndLanes = BenchSplit(key: "song", vertical: false, min0: 90, min1: 100, def: 0.34,
+                                      hosted(SongView(b: b, clock: b.clock)), lanes)      // v11: the song as djay shows it
+        let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock)), songAndLanes, headH: 64)
         let editors = BenchSplit(key: "editors", vertical: true, min0: 260, min1: 260, def: 0.5,
                                  hosted(SidePanel(b: b, s: b.orig, clock: b.clock)), hosted(SidePanel(b: b, s: b.clone, clock: b.clock)))
-        let rows = BenchSplit(key: "rows", vertical: false, min0: 240, min1: 64 + 110, def: 0.70, editors, bottom)
+        let rows = BenchSplit(key: "rows", vertical: false, min0: 240, min1: 64 + 200, def: 0.60, editors, bottom)
         let deskPane = hosted(DeskView(model: b.desk ?? DeskModel()))
         let tb = TabBox(rows, deskPane)
         tabs = tb
@@ -788,7 +867,12 @@ final class BenchLayout {
         let col = LogColumn(b: b)
         b.logView = col
         root = BenchSplit(key: "column", vertical: true, min0: 700, min1: 220, fromEnd: true, def: 420, main, col)
-        splits = [root, rows, editors, lanes]
+        splits = [root, rows, editors, songAndLanes, lanes]
+        self.editors = editors; self.songLanes = songAndLanes; self.rowsS = rows; self.col = col
+        sub = b.panels.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self, weak b] _ in
+            DispatchQueue.main.async { if let self, let b { self.apply(b.panels) } }
+        }
+        DispatchQueue.main.async { [weak self] in self?.apply(b.panels) }
     }
 
     /// outer first, so the inner splits are measured in their real size

@@ -212,6 +212,9 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     @Published var downbeats: [Double] = []
     @Published var sections: [SongSection] = []
     @Published var showGrid = true
+    let panels = Panels()                        // v11: panel toggles / expand (Panels.swift)
+    @Published var song: SongData?               // v11: the song's sidecar (<mix>.analysis.json)
+    @Published var sectionsSrc = ""             // "djay" when djay's own sections are shown, else "ours"
     var layout: BenchLayout?
     weak var logView: LogColumn?
 
@@ -257,7 +260,8 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             logView?.fill(log)
             w.makeKeyAndOrderFront(nil)
             w.contentView?.layoutSubtreeIfNeeded()
-            DispatchQueue.main.async { lay.restore() }
+            panels.load(screen: w.screen.map { Screens.name($0) } ?? "main")
+            DispatchQueue.main.async { lay.restore(); lay.apply(self.panels) }
         }
         if let w = window { Screens.place(w, preferred: NSSize(width: 2300, height: 1300)) }    // its last screen, or the main one
         if beats.isEmpty && !anBusy { fetchAnalysis() }
@@ -268,8 +272,11 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         if !setupDone {
             setupDone = true
             let home = NSHomeDirectory()
-            let v = home + "/Desktop/01VOX.wav", g = home + "/Desktop/02GUITAR.wav"
+            // v11: the default test song is Song 1 of the concert (Marko: "We're just using the first song for testing the bench")
+            let song1 = home + "/Music/Plugin Cloning Desk/Song 1 (main) - "
             let fm = FileManager.default
+            let s1 = fm.fileExists(atPath: song1 + "01VOX.wav") && fm.fileExists(atPath: song1 + "02GUITAR.wav")
+            let v = s1 ? song1 + "01VOX.wav" : home + "/Desktop/01VOX.wav", g = s1 ? song1 + "02GUITAR.wav" : home + "/Desktop/02GUITAR.wav"
             loadStems(vox: fm.fileExists(atPath: v) ? v : nil, guitar: fm.fileExists(atPath: g) ? g : nil)
             loadAU(orig, BenchController.origDesc)
             loadAU(clone, BenchController.cloneDesc, quietMissing: true)
@@ -278,6 +285,13 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         }
         startTimer()
         postState(force: true)
+    }
+
+    /// v11: the panel toggles are remembered per screen
+    func windowDidChangeScreen(_ notification: Notification) {
+        guard let w = window, let sc = w.screen else { return }
+        let n = Screens.name(sc)
+        if n != panels.screen { panels.load(screen: n); layout?.apply(panels) }
     }
 
     /// the API's close: the window hides and the engine stops; the app stays (its X quits the app)
@@ -887,7 +901,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
                 regionStart = max(0, min(duration, sec.start)); regionEnd = max(0, min(duration, sec.end))
                 if !playing { position = sec.start; clock.pos = position }
                 let i = (sections.firstIndex(where: { $0.start == sec.start }) ?? 0) + 1
-                text = "section \(i) \(sec.label) (\(sec.kind)) \(hms(sec.start)) – \(hms(sec.end)), bars \(sec.bar)–\(sec.bar + sec.bars - 1) → region"
+                text = "section \(i) \(sec.label) [djay] \(hms(sec.start)) – \(hms(sec.end)) → region"
                 keys = ["lanes", "region", "sections"]
             } else { text = sections.isEmpty ? "section: no analysis yet (DJAY ANALYSE)" : "section: no such section" }
         case "grid":
@@ -896,6 +910,21 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         case "analysis":
             let sub = ((a["do"] as? String) ?? (a["sub"] as? String) ?? "refresh").lowercased()
             if sub == "show" { fetchAnalysis(); text = "" } else { requestAnalysis(force: BenchController.bool(a["force"], default: false)); text = "send the song to djay Pro (analysis)"; keys = ["analysis"] }
+        case "panel", "panels":
+            let n = ((a["name"] as? String) ?? "").uppercased()
+            let sub = ((a["do"] as? String) ?? (n.isEmpty ? "status" : "toggle")).lowercased()
+            let name = Panels.all.first(where: { $0 == n || Panels.short[$0] == n }) ?? n
+            if sub != "status" && sub != "reset" && !Panels.all.contains(name) { text = "PANEL: no panel \(n) (\(Panels.all.joined(separator: ", ")))"; break }
+            switch sub {
+            case "show": panels.set(name, shown: true)
+            case "hide": panels.set(name, shown: false)
+            case "expand": panels.expand(name)
+            case "max", "maximize": panels.maximize(name)
+            case "reset": panels.reset()
+            case "status": break
+            default: panels.toggle(name)
+            }
+            text = sub == "status" ? "" : "PANEL \(name.isEmpty ? "all" : name) \(sub) → shown: \(Panels.all.filter { panels.isShown($0) }.joined(separator: ", "))"
         case "monitor":
             let mo = Monitor.shared
             let sub = ((a["do"] as? String) ?? "status").lowercased()
@@ -965,14 +994,28 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             downbeats = (g["downbeats"] as? [Any] ?? []).compactMap { BenchController.num($0) }
             anGridSrc = g["source"] as? String ?? ""
         }
-        sections = (r["sections"] as? [[String: Any]] ?? []).compactMap { s in
+        // ONLY djay's own sections are shown (Marko, 13.12.2026: "You need to get the right section from djay Pro").
+        // Ours ("ours_sections") are never shown as the song's sections; none = "djay sections not read yet".
+        let dj = r["djay_sections"] as? [[String: Any]] ?? []
+        sectionsSrc = dj.isEmpty ? "" : "djay"
+        sections = dj.compactMap { s in
             guard let a = BenchController.num(s["start"]), let e = BenchController.num(s["end"]) else { return nil }
-            return SongSection(start: a, end: e, label: s["label"] as? String ?? "?", kind: s["kind"] as? String ?? "",
+            return SongSection(start: a, end: e, label: s["name"] as? String ?? "?", kind: "",
                                bar: Int(BenchController.num(s["bar"]) ?? 0), bars: Int(BenchController.num(s["bars"]) ?? 0))
         }
         anMix = (r["mix"] as? String).map { ($0 as NSString).lastPathComponent } ?? ""
+        let sc = (r["sidecar"] as? String) ?? (r["mix"] as? String).map { $0 + ".analysis.json" } ?? ""
+        if !sc.isEmpty && song?.path != sc {
+            DispatchQueue.global(qos: .userInitiated).async {
+                let sd = SongData(path: sc)
+                DispatchQueue.main.async {
+                    self.song = sd
+                    if let sd { self.addLog(.djay, "song data: \((sd.path as NSString).lastPathComponent) · \(sd.strip)") }
+                }
+            }
+        }
         if first && !beats.isEmpty {
-            addLog(.djay, "\(anKey) [\(anKeySrc)] · \(String(format: "%.1f", anBpm)) BPM [\(anBpmSrc)] · \(downbeats.count) bars · \(sections.count) sections [ours]")
+            addLog(.djay, "\(anKey) [\(anKeySrc)] · \(String(format: "%.1f", anBpm)) BPM [\(anBpmSrc)] · \(downbeats.count) bars · \(sections.isEmpty ? "djay sections not read yet" : "\(sections.count) sections [djay]")")
         }
         postState(force: true)
     }
@@ -1085,9 +1128,9 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         let pos = playing ? currentPos() : position
         var an: [String: Any] = ["key": anKey, "key_source": anKeySrc, "key_ours": anKeyOurs, "bpm": BenchController.j(anBpm), "bpm_source": anBpmSrc]
         an["grid_source"] = anGridSrc; an["bars"] = downbeats.count; an["sections"] = sections.count
-        an["busy"] = anBusy; an["step"] = anStep; an["grid_shown"] = showGrid; an["mix"] = anMix
+        an["busy"] = anBusy; an["step"] = anStep; an["grid_shown"] = showGrid; an["mix"] = anMix; an["sections_source"] = sectionsSrc; an["sidecar"] = song?.path ?? ""
         an["bar_now"] = barBeat(pos).map { "\($0.0).\($0.1)" } ?? ""
-        an["section_now"] = sectionAt(pos).map { "\($0.label) \($0.kind)" } ?? ""
+        an["section_now"] = sectionAt(pos).map { $0.label } ?? ""
         var region: Any = NSNull()
         if let a = regionStart, let e = regionEnd { region = [BenchController.j(a), BenchController.j(e)] as [Any] }
         return ["open": isOpen, "playing": playing, "position_s": BenchController.j(pos), "duration_s": BenchController.j(duration),
@@ -1099,7 +1142,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
                 "peaks": ["vox": BenchController.j(progV), "guitar": BenchController.j(progG)],
                 "app_version": VERSION, "screen": window?.screen?.localizedName ?? "", "screens": NSScreen.screens.map { $0.localizedName },
                 "fit": ["orig": orig.fit, "clone": clone.fit], "tab": tab,
-                "analysis": an, "monitor": Monitor.shared.json,
+                "analysis": an, "monitor": Monitor.shared.json, "panels": panels.json,
 "t": Date().timeIntervalSince1970]
     }
 
