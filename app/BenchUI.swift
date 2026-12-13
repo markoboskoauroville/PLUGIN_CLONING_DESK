@@ -522,7 +522,9 @@ struct ColumnHeader: View {
 // ---------------------------------------------------------------- the log column (AppKit text: selectable, fast)
 final class LogColumn: NSView {
     let headH: CGFloat = 170
+    let monH: CGFloat = 330                 // v10: the MONITOR strip at the bottom (AAM's strip), always visible
     let header: NSView
+    let monitor: NSView
     let scroll: NSScrollView
     let tv: NSTextView
     let jump = NSButton(title: "↓ jump to newest", target: nil, action: nil)
@@ -534,6 +536,9 @@ final class LogColumn: NSView {
         let h = NSHostingView(rootView: ColumnHeader(b: b, desk: b.desk ?? DeskModel()))
         h.sizingOptions = []
         header = h
+        let mh = NSHostingView(rootView: MonitorPanel(b: b))
+        mh.sizingOptions = []
+        monitor = mh
         let sv = NSTextView.scrollableTextView()
         scroll = sv
         tv = sv.documentView as! NSTextView
@@ -549,6 +554,7 @@ final class LogColumn: NSView {
         scroll.hasHorizontalScroller = false
         addSubview(header)
         addSubview(scroll)
+        addSubview(monitor)
         addSubview(jump)
         jump.target = self
         jump.action = #selector(jumpNow)
@@ -564,9 +570,11 @@ final class LogColumn: NSView {
         super.layout()
         let w = bounds.width, h = bounds.height
         header.frame = NSRect(x: 0, y: 0, width: w, height: headH)
-        scroll.frame = NSRect(x: 0, y: headH, width: w, height: max(0, h - headH))
+        let mH = min(monH, max(0, h - headH - 80))
+        scroll.frame = NSRect(x: 0, y: headH, width: w, height: max(0, h - headH - mH))
+        monitor.frame = NSRect(x: 0, y: h - mH, width: w, height: mH)
         jump.sizeToFit()
-        jump.frame.origin = NSPoint(x: max(4, w - jump.frame.width - 22), y: max(headH, h - jump.frame.height - 10))
+        jump.frame.origin = NSPoint(x: max(4, w - jump.frame.width - 22), y: max(headH, h - mH - jump.frame.height - 10))
     }
 
     var atBottom: Bool {

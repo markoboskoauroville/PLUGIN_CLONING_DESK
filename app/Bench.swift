@@ -326,12 +326,19 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         for n in [pV, pG, mixV, mixG, sum] as [AVAudioNode] { engine.attach(n) }
         for s in sides { engine.attach(s.gain); engine.attach(s.wire) }
         connectAll()
+        // v10: MASTER -> MONITOR -> the device Marko chose (the last stage, only for his ears)
+        let mo = Monitor.shared
+        mo.engine = engine
+        mo.bind(engine)
+        mo.wire(engine)
+        mo.onChange = { [weak self] in self?.rerouteMonitor() }
         applyMixer()
         NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.addLog(.bench, "the audio output changed: engine restarted")
             let was = self.playing
             self.stopPlay()
+            Monitor.shared.wire(self.engine)
             self.startEngine()
             if was { self.play() }
         }
@@ -362,6 +369,19 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             engine.connect(s.insert, to: s.gain, format: f)
             engine.connect(s.gain, to: engine.mainMixerNode, fromBus: 0, toBus: AVAudioNodeBus(i), format: f)
         }
+    }
+
+    /// v10: the monitor's device changed (his choice, unplugged, plugged back): stop, re-route, start; play on only if it played
+    func rerouteMonitor() {
+        let was = playing
+        stopPlay()
+        engine.stop()
+        let ok = Monitor.shared.bind(engine)
+        Monitor.shared.wire(engine)
+        startEngine()
+        if was { play() }
+        addLog(.bench, "MONITOR: hearing on \(Monitor.shared.playingOn)" + (Monitor.shared.fallback ? " (the chosen device is not connected)" : "") + (ok ? "" : " (the device did not take it)"))
+        postState(force: true)
     }
 
     func startEngine() {
@@ -876,6 +896,24 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         case "analysis":
             let sub = ((a["do"] as? String) ?? (a["sub"] as? String) ?? "refresh").lowercased()
             if sub == "show" { fetchAnalysis(); text = "" } else { requestAnalysis(force: BenchController.bool(a["force"], default: false)); text = "send the song to djay Pro (analysis)"; keys = ["analysis"] }
+        case "monitor":
+            let mo = Monitor.shared
+            let sub = ((a["do"] as? String) ?? "status").lowercased()
+            let v = (a["value"] as? String) ?? (BenchController.num(a["value"]).map { String($0) }) ?? ""
+            switch sub {
+            case "device":
+                if v.isEmpty || v.lowercased() == "default" { mo.choose(uid: ""); text = "MONITOR device: the Mac's default" }
+                else if let d = MonOuts.find(v, in: mo.devices) { mo.choose(uid: d.uid); text = "MONITOR device: \(d.name)" }
+                else { text = "MONITOR: no output device \(v) (\(mo.devices.map { $0.name }.joined(separator: ", ")))" }
+            case "volume", "db":
+                let x = Float(BenchController.num(a["value"]) ?? Double(v.replacingOccurrences(of: "dB", with: "").trimmingCharacters(in: .whitespaces)) ?? Double(mo.db))
+                mo.set(db: x); text = String(format: "MONITOR volume %+.1f dB", mo.db)
+            case "mute":
+                let on = v.isEmpty ? !mo.mute : ["on", "1", "true", "yes"].contains(v.lowercased())
+                mo.set(mute: on); text = "MONITOR \(on ? "muted" : "on")"
+            default: text = ""
+            }
+            keys = ["monitor"]
         case "move_window":
             let q = (a["screen"] as? String) ?? (BenchController.num(a["screen"]).map { String(Int($0)) }) ?? "main"
             let which = ((a["window"] as? String) ?? "bench").lowercased()
@@ -1007,6 +1045,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         flushChanges()
         if playing { clock.pos = currentPos() }
         orig.rmsDb = orig.measure(); clone.rmsDb = clone.measure()
+        Monitor.shared.tick()
         clock.rmsO = orig.rmsDb; clock.rmsC = clone.rmsDb
         let now = Date().timeIntervalSince1970
         if match && now - lastMatch > 0.5 { lastMatch = now; matchStep(full: false) }
@@ -1060,7 +1099,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
                 "peaks": ["vox": BenchController.j(progV), "guitar": BenchController.j(progG)],
                 "app_version": VERSION, "screen": window?.screen?.localizedName ?? "", "screens": NSScreen.screens.map { $0.localizedName },
                 "fit": ["orig": orig.fit, "clone": clone.fit], "tab": tab,
-                "analysis": an,
+                "analysis": an, "monitor": Monitor.shared.json,
 "t": Date().timeIntervalSince1970]
     }
 
