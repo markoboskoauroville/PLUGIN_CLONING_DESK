@@ -316,20 +316,20 @@ final class DeskModel: ObservableObject {
             case "desk.plugin": self.loading = ""
             case "bench.cmd":
                 // only commands sent after this app started (a reconnect replays old events)
-                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt - 2 {
+                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt {
                     BenchController.shared.remote(e["args"] as? [String: Any] ?? [:])
                 }
             case "bench.log":
-                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt - 2 { BenchController.shared.remoteLog(e["args"] as? [String: Any] ?? [:]) }
+                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt { BenchController.shared.remoteLog(e["args"] as? [String: Any] ?? [:]) }
             case "bench.step":
-                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt - 2 { BenchController.shared.remoteStep(e["args"] as? [String: Any] ?? [:]) }
+                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt { BenchController.shared.remoteStep(e["args"] as? [String: Any] ?? [:]) }
             default: break
             }
             if type != "job.progress" {
                 let text = DeskModel.describe(type, e)
                 if !text.isEmpty { self.addLog(seq, type == "log" ? s("level") : "event", text, t) }
                 // the desk's own battery events also go to the bench column (only what happened since this app started)
-                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt - 2 && !type.hasPrefix("bench.") && !type.hasPrefix("window.") {
+                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt && !type.hasPrefix("bench.") && !type.hasPrefix("window.") {
                     var bt = text
                     if type == "run.started" { bt = "battery run started: \(self.runTitle), \(self.total) renders, about \(clock(DeskModel.dbl(e["eta_s"])))" }
                     if type == "run.finished" { bt = "battery run \(s("state")) in \(clock(DeskModel.dbl(e["elapsed_s"]))): \(s("dir"))" }

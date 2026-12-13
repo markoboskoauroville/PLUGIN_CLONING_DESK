@@ -8,7 +8,7 @@ import AppKit
 import SwiftUI
 import AVFoundation
 
-let VERSION = 4
+let VERSION = 5
 let APP_NAME = "Plugin Cloning Desk (Mantra)"
 
 @main
@@ -48,6 +48,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         w.delegate = self
         w.center()
         w.setFrameAutosaveName("PluginCloningDeskMain")
+        Screens.place(w, preferred: NSSize(width: 1320, height: 860))       // the MacBook Pro's screen, never the BenQ
         window = w
         w.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

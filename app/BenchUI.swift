@@ -45,6 +45,10 @@ struct ControlBar: View {
     @ObservedObject var b: BenchController
     @ObservedObject var clock: BenchClock
     var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) { bar }.frame(height: 62)
+    }
+
+    var bar: some View {
         HStack(spacing: 10) {
             Color.clear.frame(width: 62)
             Text("LISTEN").font(ui(12, .bold)).foregroundColor(C.dim)
@@ -71,13 +75,12 @@ struct ControlBar: View {
             }
             Rectangle().fill(C.line).frame(width: 1, height: 36)
             BenchButton(label: "RESCAN", flashing: b.flash.contains("rescan")) { b.act(["cmd": "rescan"], .marko) }
-            Spacer()
             Text("MASTER").font(ui(12, .bold)).foregroundColor(b.flash.contains("master") ? BC.flash : C.dim)
             Slider(value: Binding(get: { b.masterDb }, set: { v in b.act(["cmd": "master_db", "db": v], .marko, quiet: true) }),
                    in: -60...0, onEditingChanged: { editing in
                        if !editing { b.addLog(.marko, String(format: "MASTER %.1f dB", b.masterDb)) }
                    })
-                .frame(minWidth: 120, maxWidth: 220)
+                .frame(width: 160)
             Text(String(format: "%.1f dB", b.masterDb)).font(mono(13, .semibold)).frame(width: 70, alignment: .trailing)
             BenchButton(label: "RESET LAYOUT") { b.resetLayout(); b.addLog(.marko, "RESET LAYOUT") }
             Text("v\(VERSION)").font(ui(11, .semibold)).foregroundColor(C.dim)
@@ -97,22 +100,13 @@ struct SidePanel: View {
         let col = BC.side(s.key)
         let flash = b.flash.contains("panel.\(s.key)")
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 12) {
-                Text("\(s.letter) · \(s.title)").font(ui(30, .heavy)).foregroundColor(col)
+            HStack(alignment: .center, spacing: 10) {
+                Text("\(s.letter) · \(s.title)").font(ui(24, .heavy)).foregroundColor(col).lineLimit(1).fixedSize()
                 if listening {
-                    Text("LISTENING").font(ui(15, .heavy)).foregroundColor(.black)
-                        .padding(.horizontal, 10).padding(.vertical, 4).background(RoundedRectangle(cornerRadius: 4).fill(col))
+                    Text("LISTENING").font(ui(13, .heavy)).foregroundColor(.black).fixedSize()
+                        .padding(.horizontal, 8).padding(.vertical, 3).background(RoundedRectangle(cornerRadius: 4).fill(col))
                 }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(s.loaded ? "\(s.name)  \(s.version)" : (s.loading ? "loading …" : "not loaded")).font(ui(15, .semibold))
-                    Text(s.loaded ? "latency \(Int((s.latencyS * b.sr).rounded())) samples  ·  \(s.params.count) parameters  ·  \(s.component)" : s.component)
-                        .font(mono(11)).foregroundColor(C.dim)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("RMS 3 s  \(dbText(s.key == "orig" ? clock.rmsO : clock.rmsC))").font(mono(13, .semibold))
-                    Text(s.key == "clone" ? "gain \(String(format: "%+.1f", s.trimDb)) dB" : "gain +0.0 dB").font(mono(11)).foregroundColor(C.dim)
-                }
+                Spacer(minLength: 4)
                 BenchButton(label: "LISTEN", on: listening, color: col, flashing: b.flash.contains("listen.\(s.key)")) {
                     b.act(["cmd": "listen", "side": s.key], .marko)
                 }
@@ -123,7 +117,16 @@ struct SidePanel: View {
                     b.act(["cmd": "delta", "side": s.key], .marko)
                 }
             }
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .padding(.horizontal, 12).padding(.top, 8)
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(s.loaded ? "\(s.name)  \(s.version)" : (s.loading ? "loading …" : "not loaded")).font(ui(13, .semibold)).lineLimit(1)
+                Text(s.loaded ? "latency \(Int((s.latencyS * b.sr).rounded())) smp · \(s.params.count) params" : s.component)
+                    .font(mono(11)).foregroundColor(C.dim).lineLimit(1)
+                Spacer(minLength: 4)
+                Text("RMS \(dbText(s.key == "orig" ? clock.rmsO : clock.rmsC))  gain \(String(format: "%+.1f", s.key == "clone" ? s.trimDb : 0)) dB")
+                    .font(mono(12, .semibold)).lineLimit(1).fixedSize()
+            }
+            .padding(.horizontal, 12).padding(.top, 4).padding(.bottom, 8)
             Hairline()
             ZStack {
                 if let v = s.editorView, s.loaded {
@@ -214,13 +217,17 @@ struct TransportBar: View {
     @ObservedObject var b: BenchController
     @ObservedObject var clock: BenchClock
     var body: some View {
-        HStack(spacing: 14) {
+        ScrollView(.horizontal, showsIndicators: false) { bar }.frame(height: 64)
+    }
+
+    var bar: some View {
+        HStack(spacing: 12) {
             BenchButton(label: b.playing ? "▶  PLAYING" : "▶  PLAY", on: b.playing, color: BC.play, flashing: b.flash.contains("play"), big: true,
                         enabled: !b.voxPath.isEmpty || !b.guitarPath.isEmpty) {
                 b.act(["cmd": "play"], .marko)
             }
             BenchButton(label: "■  STOP", flashing: b.flash.contains("stop"), big: true) { b.act(["cmd": "stop"], .marko) }
-            Text("\(hms(clock.pos))  /  \(hms(b.duration))").font(mono(24, .semibold)).frame(width: 300, alignment: .leading)
+            Text("\(hms(clock.pos))  /  \(hms(b.duration))").font(mono(22, .semibold)).frame(width: 250, alignment: .leading)
             BenchButton(label: "LOOP", on: b.loop, color: C.accent, flashing: b.flash.contains("loop")) { b.act(["cmd": "loop"], .marko) }
             Text(b.regionStart != nil ? "region \(hms(b.regionStart!)) – \(hms(b.regionEnd ?? 0))" : "no region (drag on a lane)")
                 .font(mono(13)).foregroundColor(b.flash.contains("region") ? BC.flash : C.dim)
@@ -228,7 +235,6 @@ struct TransportBar: View {
                 if let a = b.regionStart, let e = b.regionEnd, e > a { b.viewStart = a; b.viewEnd = e }
             }
             BenchButton(label: "ZOOM OUT") { b.viewStart = 0; b.viewEnd = max(1, b.duration) }
-            Spacer()
             Text("click a lane to seek, drag to select a region").font(ui(11)).foregroundColor(C.dim)
         }
         .padding(.horizontal, 14).frame(height: 64)
@@ -621,13 +627,13 @@ final class BenchLayout {
         let lanes = BenchSplit(key: "lanes", vertical: false, min0: 60, min1: 40, def: 0.5,
                                hosted(LaneView(b: b, clock: b.clock, idx: 0)), hosted(LaneView(b: b, clock: b.clock, idx: 1)))
         let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock)), lanes, headH: 64)
-        let editors = BenchSplit(key: "editors", vertical: true, min0: 320, min1: 320, def: 0.5,
+        let editors = BenchSplit(key: "editors", vertical: true, min0: 260, min1: 260, def: 0.5,
                                  hosted(SidePanel(b: b, s: b.orig, clock: b.clock)), hosted(SidePanel(b: b, s: b.clone, clock: b.clock)))
         let rows = BenchSplit(key: "rows", vertical: false, min0: 240, min1: 64 + 110, def: 0.70, editors, bottom)
         let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock)), rows, headH: 62)
         let col = LogColumn(b: b)
         b.logView = col
-        root = BenchSplit(key: "column", vertical: true, min0: 900, min1: 220, fromEnd: true, def: 520, main, col)
+        root = BenchSplit(key: "column", vertical: true, min0: 700, min1: 220, fromEnd: true, def: 420, main, col)
         splits = [root, rows, editors, lanes]
     }
 
@@ -644,5 +650,35 @@ final class BenchLayout {
             s.reset()
             s.window?.contentView?.layoutSubtreeIfNeeded()
         }
+    }
+}
+
+// ---------------------------------------------------------------- the MacBook Pro's own screen
+/// Marko, 13.12.2026: "Please open cloning benchmark only on the screen of the MacBook Pro, not on the BenQ, and do cloning on
+/// that screen." Every window of this app lives on the built-in display (the main screen only when there is none).
+enum Screens {
+    static var builtIn: NSScreen? {
+        for sc in NSScreen.screens {
+            if let n = sc.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+               CGDisplayIsBuiltin(CGDirectDisplayID(n.uint32Value)) != 0 { return sc }
+        }
+        return NSScreen.screens.first(where: { $0.localizedName.localizedCaseInsensitiveContains("built-in") })
+    }
+    static var target: NSScreen? { builtIn ?? NSScreen.main }
+
+    /// the window on the built-in screen: a remembered frame there is kept (fitted inside), anything else is moved and fitted
+    static func place(_ w: NSWindow, preferred: NSSize) {
+        guard let sc = target else { return }
+        let v = sc.visibleFrame
+        var f = w.frame
+        let mid = NSPoint(x: f.midX, y: f.midY)
+        if !v.contains(mid) {
+            let size = NSSize(width: min(preferred.width, v.width), height: min(preferred.height, v.height))
+            f = NSRect(x: v.midX - size.width / 2, y: v.midY - size.height / 2, width: size.width, height: size.height)
+        }
+        f.size.width = min(f.width, v.width); f.size.height = min(f.height, v.height)
+        f.origin.x = max(v.minX, min(v.maxX - f.width, f.origin.x))
+        f.origin.y = max(v.minY, min(v.maxY - f.height, f.origin.y))
+        if f != w.frame { w.setFrame(f, display: true) }
     }
 }

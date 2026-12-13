@@ -222,19 +222,21 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             w.titleVisibility = .hidden
             w.titlebarAppearsTransparent = true
             w.isReleasedWhenClosed = false
-            w.contentMinSize = NSSize(width: 1400, height: 860)
+            w.contentMinSize = NSSize(width: 960, height: 600)
             let lay = BenchLayout(b: self)
             layout = lay
             w.contentView = lay.root
             w.delegate = self
             w.center()
             w.setFrameAutosaveName("PluginCloningDeskBench")
+            Screens.place(w, preferred: NSSize(width: 2300, height: 1300))
             window = w
             logView?.fill(log)
             w.makeKeyAndOrderFront(nil)
             w.contentView?.layoutSubtreeIfNeeded()
             DispatchQueue.main.async { lay.restore() }
         }
+        if let w = window { Screens.place(w, preferred: NSSize(width: 2300, height: 1300)) }    // every open: the built-in screen
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         isOpen = true
@@ -257,7 +259,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     func closeWindow() { window?.close() }
 
     func resetLayout() {
-        if let w = window, let scr = w.screen ?? NSScreen.main {
+        if let w = window, let scr = Screens.target {
             let v = scr.visibleFrame
             let sz = NSSize(width: min(2300, v.width), height: min(1300, v.height))
             w.setFrame(NSRect(x: v.midX - sz.width / 2, y: v.midY - sz.height / 2, width: sz.width, height: sz.height), display: true)
@@ -663,10 +665,15 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         }
     }
 
+    /// the value as text, without asking the plugin (asking soothe3 for the text of a value crashed the app in v4)
     func valText(_ p: AUParameter, _ v: AUValue) -> String {
-        var x = v
-        let t = p.string(fromValue: &x)
-        return t.isEmpty ? String(format: "%.3g", Double(v)) : t
+        if let vs = p.valueStrings, !vs.isEmpty {
+            let i = Int(v.rounded())
+            if i >= 0 && i < vs.count { return vs[i] }
+        }
+        var t = String(format: "%.3g", Double(v))
+        if let u = p.unitName, !u.isEmpty { t += " " + u }
+        return t
     }
 
     @discardableResult
@@ -791,7 +798,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
                 if let v {
                     mark(s, p.address, src.rawValue)
                     p.value = AUValue(min(Double(p.maxValue), max(Double(p.minValue), v)))
-                    text = "\(s.title) \(p.displayName) = \(p.string(fromValue: nil))"
+                    text = "\(s.title) \(p.displayName) = \(valText(p, p.value))"
                 } else { text = "set_param: no value" }
                 keys = ["panel.\(s.key)"]
             } else { text = "set_param: no such side or parameter (\(DeskModel.str(a["id"])))" }
