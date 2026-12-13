@@ -18,15 +18,37 @@ final class Panels: ObservableObject {
     @Published var hidden: Set<String> = []
     @Published var expanded: String?          // stretched over its column
     @Published var maxed: String?             // fills the window
+    // v12 (13.12.2026): GRID = the panels side by side (v11); TABS = each label is a tab, one panel fills the window.
+    // Marko: "all this UI can become tabbed ... Each of these things, labels, becomes actually tabs feature."
+    @Published var mode = "grid"
+    @Published var tab = "ORIGINAL"
     var screen = "main"
 
     private var key: String { "bench.panels." + screen }
+    var tabs: Bool { mode == "tabs" }
 
     func load(screen s: String) {
         screen = s
         hidden = Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
         expanded = nil; maxed = nil
+        mode = UserDefaults.standard.string(forKey: key + ".mode") == "tabs" ? "tabs" : "grid"
+        let t = UserDefaults.standard.string(forKey: key + ".tab") ?? "ORIGINAL"
+        tab = Panels.all.contains(t) ? t : "ORIGINAL"
     }
+
+    func setMode(_ m: String) {
+        mode = m.lowercased() == "tabs" ? "tabs" : "grid"
+        expanded = nil; maxed = nil
+        UserDefaults.standard.set(mode, forKey: key + ".mode")
+    }
+
+    func select(_ t: String) {
+        guard Panels.all.contains(t) else { return }
+        tab = t
+        UserDefaults.standard.set(t, forKey: key + ".tab")
+    }
+
+    func select(index i: Int) { if i >= 0 && i < Panels.all.count { select(Panels.all[i]) } }
 
     private func save() { UserDefaults.standard.set(Array(hidden).sorted(), forKey: key) }
 
@@ -39,13 +61,14 @@ final class Panels: ObservableObject {
         save()
     }
 
-    func toggle(_ p: String) { set(p, shown: hidden.contains(p)) }
-    func expand(_ p: String) { maxed = nil; expanded = expanded == p ? nil : p; hidden.remove(p); save() }
-    func maximize(_ p: String) { expanded = nil; maxed = maxed == p ? nil : p; hidden.remove(p); save() }
+    func toggle(_ p: String) { if tabs { select(p); return }; set(p, shown: hidden.contains(p)) }
+    func expand(_ p: String) { if tabs { select(p); return }; maxed = nil; expanded = expanded == p ? nil : p; hidden.remove(p); save() }
+    func maximize(_ p: String) { if tabs { select(p); return }; expanded = nil; maxed = maxed == p ? nil : p; hidden.remove(p); save() }
     func reset() { hidden = []; expanded = nil; maxed = nil; save() }
 
     /// what is on screen now
     var visible: Set<String> {
+        if tabs { return [tab] }
         if let m = maxed { return [m] }
         var v = Set(Panels.all).subtracting(hidden)
         if let e = expanded {
@@ -58,7 +81,8 @@ final class Panels: ObservableObject {
 
     var json: [String: Any] {
         ["hidden": Array(hidden).sorted(), "visible": Array(visible).sorted(),
-         "expanded": expanded.map { $0 as Any } ?? (NSNull() as Any), "maxed": maxed.map { $0 as Any } ?? (NSNull() as Any), "screen": screen]
+         "expanded": expanded.map { $0 as Any } ?? (NSNull() as Any), "maxed": maxed.map { $0 as Any } ?? (NSNull() as Any), "screen": screen,
+         "mode": mode, "tab": tab, "tabs": Panels.all]
     }
 }
 
@@ -67,19 +91,57 @@ struct PanelToggles: View {
     @ObservedObject var p: Panels
     var body: some View {
         HStack(spacing: 3) {
-            ForEach(Panels.all, id: \.self) { name in
+            // v12: GRID | TABS
+            HStack(spacing: 0) {
+                ForEach(["GRID", "TABS"], id: \.self) { m in
+                    let on = p.mode == m.lowercased()
+                    Text(m).font(ui(10, .bold)).tracking(0.5)
+                        .frame(width: 40, height: 20)
+                        .foregroundColor(on ? .black : C.dim)
+                        .background(on ? C.amber : Color.white.opacity(0.06))
+                        .contentShape(Rectangle())
+                        .onTapGesture { p.setMode(m) }
+                        .help(m == "GRID" ? "GRID: the panels side by side; the boxes show or hide them" : "TABS: one panel fills the window; the boxes are tabs (⌘1…⌘7)")
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .overlay(RoundedRectangle(cornerRadius: 3).stroke(C.line, lineWidth: 1))
+            .padding(.trailing, 4)
+            ForEach(Array(Panels.all.enumerated()), id: \.element) { i, name in
                 let on = p.isShown(name)
+                let sel = p.tabs && p.tab == name
                 Text(Panels.short[name] ?? name)
                     .font(ui(10, .bold)).tracking(0.5)
                     .frame(minWidth: 34).padding(.horizontal, 4).frame(height: 20)
                     .foregroundColor(on ? .black : C.dim)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(on ? (p.expanded == name || p.maxed == name ? C.amber : C.accent.opacity(0.85)) : Color.white.opacity(0.06)))
+                    .background(RoundedRectangle(cornerRadius: 3).fill(on ? (sel || p.expanded == name || p.maxed == name ? C.amber : C.accent.opacity(0.85)) : Color.white.opacity(0.06)))
                     .overlay(RoundedRectangle(cornerRadius: 3).stroke(C.line, lineWidth: 1))
                     .contentShape(Rectangle())
                     .onTapGesture { p.toggle(name) }
-                    .help("\(name): click to show or hide. ⤢ in its header stretches it; double click its header fills the window.")
+                    .help(p.tabs ? "\(name) tab (⌘\(i + 1))" : "\(name): click to show or hide. ⤢ in its header stretches it; double click its header fills the window.")
             }
         }
+    }
+}
+
+/// v12: in TABS mode the bar, the transport and the compact monitor stay on top of every tab
+struct TabsHead: View {
+    @ObservedObject var b: BenchController
+    @ObservedObject var clock: BenchClock
+    @ObservedObject var p: Panels
+    var body: some View {
+        VStack(spacing: 0) {
+            ControlBar(b: b, clock: clock)
+            HStack(spacing: 0) {
+                TransportBar(b: b, clock: clock)
+                if p.tab != "MONITOR" {
+                    Rectangle().fill(C.line).frame(width: 1)
+                    MonitorRow(b: b).frame(width: 470)
+                }
+            }
+            .frame(height: 64)
+        }
+        .background(C.bg)
     }
 }
 

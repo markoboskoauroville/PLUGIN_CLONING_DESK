@@ -251,12 +251,21 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             w.contentMinSize = NSSize(width: 960, height: 600)
             let lay = BenchLayout(b: self)
             layout = lay
-            w.contentView = lay.root
+            w.contentView = lay.outer
             w.delegate = self
             w.center()
             w.setFrameAutosaveName("PluginCloningDeskBench")
             Screens.place(w, preferred: NSSize(width: 2300, height: 1300))
             window = w
+            // v12: ⌘1 … ⌘7 select the tabs (ORIG CLONE SONG TIME LOG MON DATA); from GRID they switch to TABS
+            NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
+                guard let self, e.window === self.window,
+                      e.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                      let c = e.charactersIgnoringModifiers, let n = Int(c), n >= 1, n <= Panels.all.count else { return e }
+                if !self.panels.tabs { self.panels.setMode("tabs") }
+                self.panels.select(index: n - 1)
+                return nil
+            }
             logView?.fill(log)
             w.makeKeyAndOrderFront(nil)
             w.contentView?.layoutSubtreeIfNeeded()
@@ -914,12 +923,17 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             let n = ((a["name"] as? String) ?? "").uppercased()
             let sub = ((a["do"] as? String) ?? (n.isEmpty ? "status" : "toggle")).lowercased()
             let name = Panels.all.first(where: { $0 == n || Panels.short[$0] == n }) ?? n
+            if n == "MODE" || n == "GRID" || n == "TABS" {         // v12: bench panel mode grid|tabs (or: panel grid / panel tabs)
+                panels.setMode(n == "MODE" ? ((a["value"] as? String) ?? sub) : n)
+                text = "PANELS mode \(panels.mode.uppercased())" + (panels.tabs ? ", tab \(panels.tab)" : ""); break
+            }
             if sub != "status" && sub != "reset" && !Panels.all.contains(name) { text = "PANEL: no panel \(n) (\(Panels.all.joined(separator: ", ")))"; break }
             switch sub {
             case "show": panels.set(name, shown: true)
             case "hide": panels.set(name, shown: false)
             case "expand": panels.expand(name)
             case "max", "maximize": panels.maximize(name)
+            case "tab", "select": if !panels.tabs { panels.setMode("tabs") }; panels.select(name)
             case "reset": panels.reset()
             case "status": break
             default: panels.toggle(name)

@@ -799,11 +799,12 @@ final class DividerHandle: NSView {
 final class HeadBody: NSView {
     let head: NSView
     let body: NSView
-    let headH: CGFloat
+    var headH: CGFloat { didSet { if headH != oldValue { head.isHidden = headH <= 0; needsLayout = true } } }   // v12: 0 = no head
     init(_ head: NSView, _ body: NSView, headH: CGFloat) {
         self.head = head; self.body = body; self.headH = headH
         super.init(frame: NSRect(x: 0, y: 0, width: 1000, height: 800))
         addSubview(head); addSubview(body)
+        head.isHidden = headH <= 0
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
@@ -823,15 +824,44 @@ func hosted<V: View>(_ v: V) -> NSView {
 /// the whole bench window: [ [controls / [ORIGINAL | CLONE] / [transport / [VOX / GUITAR]]] | log column ]
 final class BenchLayout {
     let root: BenchSplit
+    let outer: HeadBody                 // v12: the window's content: [TABS head | root]; the head is 0 high in GRID
     var tabs: TabBox!
+    var benchTab = "bench"
+    weak var panelsRef: Panels?
 
-    func showTab(_ t: String) { tabs.show(t == "desk" ? 1 : 0) }
+    func showTab(_ t: String) { benchTab = t; refreshTab() }
+    func refreshTab() {
+        if benchTab == "desk" { tabs.show(1); return }
+        if let p = panelsRef, p.tabs, p.tab == "SONG DATA" { tabs.show(2); return }
+        tabs.show(0)
+    }
     let splits: [BenchSplit]
     var editors: BenchSplit!, songLanes: BenchSplit!, rowsS: BenchSplit!, col: LogColumn!
+    var mainHB: HeadBody!, bottomHB: HeadBody!
     private var sub: AnyCancellable?
 
-    /// v11: the panel toggles and expand applied to the splits (Panels.visible)
+    /// v11: the panel toggles and expand applied to the splits (Panels.visible); v12: TABS, one panel at a time
     func apply(_ p: Panels) {
+        panelsRef = p
+        if p.tabs {
+            outer.headH = 128; mainHB.headH = 0; bottomHB.headH = 0
+            let t = p.tab
+            root.forceB = nil; rowsS.forceB = nil
+            root.show = (t == "LOG" || t == "MONITOR") ? 2 : 1
+            col.showLog = t == "LOG"; col.showMon = t == "MONITOR"; col.monBig = t == "MONITOR"
+            switch t {
+            case "ORIGINAL": rowsS.show = 1; editors.show = 1
+            case "CLONE": rowsS.show = 1; editors.show = 2
+            case "SONG": rowsS.show = 2; songLanes.show = 1
+            case "TIMELINE": rowsS.show = 2; songLanes.show = 2
+            default: rowsS.show = 3; editors.show = 3; songLanes.show = 3
+            }
+            refreshTab()
+            outer.needsLayout = true
+            return
+        }
+        outer.headH = 0; mainHB.headH = 62; bottomHB.headH = 64
+        refreshTab()
         let v = p.visible
         let O = v.contains("ORIGINAL"), Cl = v.contains("CLONE"), S = v.contains("SONG"), T = v.contains("TIMELINE")
         let L = v.contains("LOG"), M = v.contains("MONITOR")
@@ -857,16 +887,19 @@ final class BenchLayout {
         let songAndLanes = BenchSplit(key: "song", vertical: false, min0: 90, min1: 100, def: 0.34,
                                       hosted(SongView(b: b, clock: b.clock)), lanes)      // v11: the song as djay shows it
         let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock)), songAndLanes, headH: 64)
+        bottomHB = bottom
         let editors = BenchSplit(key: "editors", vertical: true, min0: 260, min1: 260, def: 0.5,
                                  hosted(SidePanel(b: b, s: b.orig, clock: b.clock)), hosted(SidePanel(b: b, s: b.clone, clock: b.clock)))
         let rows = BenchSplit(key: "rows", vertical: false, min0: 240, min1: 64 + 200, def: 0.60, editors, bottom)
         let deskPane = hosted(DeskView(model: b.desk ?? DeskModel()))
-        let tb = TabBox(rows, deskPane)
+        let tb = TabBox(rows, deskPane, hosted(SongDataPanel(b: b)))      // v12: the third pane is the SONG DATA tab
         tabs = tb
         let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock)), tb, headH: 62)
+        mainHB = main
         let col = LogColumn(b: b)
         b.logView = col
         root = BenchSplit(key: "column", vertical: true, min0: 700, min1: 220, fromEnd: true, def: 420, main, col)
+        outer = HeadBody(hosted(TabsHead(b: b, clock: b.clock, p: b.panels)), root, headH: 0)
         splits = [root, rows, editors, songAndLanes, lanes]
         self.editors = editors; self.songLanes = songAndLanes; self.rowsS = rows; self.col = col
         sub = b.panels.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self, weak b] _ in
@@ -996,11 +1029,10 @@ final class ScreenMenu: NSObject, NSMenuDelegate {
 final class TabBox: NSView {
     let panes: [NSView]
     private var shown = 0
-    init(_ a: NSView, _ b: NSView) {
-        panes = [a, b]
+    init(_ all: NSView...) {
+        panes = all
         super.init(frame: NSRect(x: 0, y: 0, width: 1000, height: 800))
-        addSubview(a); addSubview(b)
-        b.isHidden = true
+        for (k, p) in all.enumerated() { addSubview(p); p.isHidden = k != 0 }
     }
     required init?(coder: NSCoder) { fatalError() }
     override var isFlipped: Bool { true }
