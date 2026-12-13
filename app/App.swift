@@ -6,8 +6,9 @@
 // Command line: --shot <png>  draws the window off screen with demo data (no service needed) and exits.
 import AppKit
 import SwiftUI
+import AVFoundation
 
-let VERSION = 2
+let VERSION = 3
 let APP_NAME = "Plugin Cloning Desk (Mantra)"
 
 @main
@@ -52,6 +53,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         NSApp.activate(ignoringOtherApps: true)
         enforceOneTitle()
         DispatchQueue.main.async { self.enforceOneTitle() }
+        _ = BenchController.launchedAt
+        BenchController.shared.desk = model
         model.start()
         Updater.checkAtStart()
     }

@@ -9,7 +9,7 @@ rm -rf build
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" build/AppIcon.iconset
 ./tools/check_one_title.sh
 swiftc -O -swift-version 5 -parse-as-library -o "$APP/Contents/MacOS/Plugin Cloning Desk (Mantra)" app/*.swift \
-  -framework AppKit -framework SwiftUI
+  -framework AppKit -framework SwiftUI -framework AVFoundation -framework AudioToolbox -framework CoreAudioKit -framework Accelerate
 # the icon, drawn in code (tools/make_icon.swift): PLG / CLN over a waveform, black tile (six-letter-icon.md)
 swift tools/make_icon.swift build/icon_1024.png
 for s in 16 32 128 256 512; do

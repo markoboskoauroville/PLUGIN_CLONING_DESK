@@ -314,6 +314,11 @@ final class DeskModel: ObservableObject {
                 self.current = ""
             case "desk.loading": self.loading = "putting \(s("name")) on the desk …"
             case "desk.plugin": self.loading = ""
+            case "bench.cmd":
+                // only commands sent after this app started (a reconnect replays old events)
+                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt - 2 {
+                    BenchController.shared.remote(e["args"] as? [String: Any] ?? [:])
+                }
             default: break
             }
             if type != "job.progress" {
@@ -340,6 +345,7 @@ final class DeskModel: ObservableObject {
             (e["ok"] as? Bool == true ? "  ·  \(s("headline"))" : "  ·  \(s("error"))")
         case "window.connected", "window.disconnected", "server.started": return type == "server.started" ? "desk service started on port \(s("port"))" : ""
         case "run.started", "run.finished", "desk.plugin", "desk.loading", "run.stopping": return ""
+        case "bench.cmd": return "bench: \(str((e["args"] as? [String: Any])?["cmd"])) (by API)"
         default: return type
         }
     }
