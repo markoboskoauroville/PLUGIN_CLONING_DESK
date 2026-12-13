@@ -188,6 +188,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     @Published var progV = 0.0
     @Published var progG = 0.0
     @Published var engineNote = ""
+    @Published var tab = "bench"          // bench | desk (v7: the desk is a tab of the one window)
     @Published var stepN = 0
     @Published var stepTotal = 0
     @Published var stepEta = 0.0
@@ -260,7 +261,16 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         postState(force: true)
     }
 
-    func closeWindow() { window?.close() }
+    /// the API's close: the window hides and the engine stops; the app stays (its X quits the app)
+    func closeWindow() {
+        stopPlay()
+        engine.stop()
+        window?.orderOut(nil)
+        isOpen = false
+        timer?.invalidate(); timer = nil
+        flushChanges(force: true)
+        postState(force: true)
+    }
 
     func resetLayout() {
         if let w = window, let scr = w.screen ?? NSScreen.screens.first {
@@ -271,14 +281,16 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         layout?.reset()
     }
 
+    /// the one window's X quits the app (v7: there is no other window)
     func windowWillClose(_ n: Notification) {
         stopPlay()
         engine.stop()
         isOpen = false
         timer?.invalidate(); timer = nil
         flushChanges(force: true)
-        addLog(.bench, "bench closed (engine stopped)")
+        addLog(.bench, "window closed: the app quits")
         postState(force: true)
+        DispatchQueue.main.async { NSApp.terminate(nil) }
     }
 
     func windowDidBecomeKey(_ n: Notification) { titleOff() }
@@ -817,6 +829,11 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
                 text = "load \(s.title): \(s.component)"; keys = ["panel.\(s.key)"]
             }
         case "rescan": rescan(); text = "rescan the Audio Units"; keys = ["rescan"]
+        case "tab":
+            let t = ((a["name"] as? String) ?? (a["tab"] as? String) ?? (tab == "bench" ? "desk" : "bench")).lowercased()
+            tab = t == "desk" ? "desk" : "bench"
+            layout?.showTab(tab)
+            text = tab == "desk" ? "DESK tab (plugin, battery, run, plots, parameters)" : "BENCH tab (A | B)"; keys = ["tab"]
         case "fit":
             if let s = side(a) {
                 s.fit = BenchController.bool(a["on"], default: !s.fit)
@@ -826,7 +843,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             let q = (a["screen"] as? String) ?? (BenchController.num(a["screen"]).map { String(Int($0)) }) ?? "main"
             let which = ((a["window"] as? String) ?? "bench").lowercased()
             if let sc = Screens.find(q) {
-                let w: NSWindow? = which == "desk" || which == "main" ? NSApp.windows.first(where: { $0.frameAutosaveName == "PluginCloningDeskMain" }) : window
+                let w: NSWindow? = window                // v7: one window
                 if let w { Screens.move(w, to: sc); text = "move \(which) to screen \(sc.localizedName)" } else { text = "move_window: no \(which) window" }
             } else { text = "move_window: no screen \(q) (\(NSScreen.screens.map { $0.localizedName }.joined(separator: ", ")))" }
         default: text = "unknown command \(cmd)"
@@ -935,7 +952,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
                 "engine_running": engine.isRunning, "engine_note": engineNote, "sample_rate": sr,
                 "peaks": ["vox": BenchController.j(progV), "guitar": BenchController.j(progG)],
                 "app_version": VERSION, "screen": window?.screen?.localizedName ?? "", "screens": NSScreen.screens.map { $0.localizedName },
-                "fit": ["orig": orig.fit, "clone": clone.fit], "t": Date().timeIntervalSince1970]
+                "fit": ["orig": orig.fit, "clone": clone.fit], "tab": tab, "t": Date().timeIntervalSince1970]
     }
 
     func postState(force: Bool) {

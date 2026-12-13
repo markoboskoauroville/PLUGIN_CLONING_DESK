@@ -125,8 +125,8 @@ struct DeskView: View {
             Circle().fill(model.online ? C.green : C.red).frame(width: 7, height: 7)
             Text(model.status).font(ui(11)).foregroundColor(C.dim)
             Text(model.hostLine).font(ui(11)).foregroundColor(C.dim)
-            Button(action: { BenchController.shared.act(["cmd": "open"], .marko) }) {
-                Text("OPEN THE BENCH  ·  A | B").font(ui(13, .heavy)).foregroundColor(.black)
+            Button(action: { BenchController.shared.act(["cmd": "tab", "name": "bench"], .marko) }) {
+                Text("BACK TO THE BENCH  ·  A | B").font(ui(13, .heavy)).foregroundColor(.black)
                     .padding(.horizontal, 14).padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 5).fill(C.accent))
             }.buttonStyle(.plain)

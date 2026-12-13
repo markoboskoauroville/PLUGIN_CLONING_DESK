@@ -51,6 +51,13 @@ struct ControlBar: View {
     var bar: some View {
         HStack(spacing: 10) {
             Color.clear.frame(width: 62)
+            BenchButton(label: "A | B  BENCH", on: b.tab == "bench", color: C.accent, flashing: b.flash.contains("tab")) {
+                b.act(["cmd": "tab", "name": "bench"], .marko)
+            }
+            BenchButton(label: "DESK: plugin · battery · run · plots", on: b.tab == "desk", color: C.accent, flashing: b.flash.contains("tab")) {
+                b.act(["cmd": "tab", "name": "desk"], .marko)
+            }
+            Rectangle().fill(C.line).frame(width: 1, height: 36)
             Text("LISTEN").font(ui(12, .bold)).foregroundColor(C.dim)
             BenchButton(label: "A · ORIGINAL", on: b.listening == "orig", color: BC.a, flashing: b.flash.contains("listen.orig")) {
                 b.act(["cmd": "listen", "side": "orig"], .marko)
@@ -638,6 +645,9 @@ func hosted<V: View>(_ v: V) -> NSView {
 /// the whole bench window: [ [controls / [ORIGINAL | CLONE] / [transport / [VOX / GUITAR]]] | log column ]
 final class BenchLayout {
     let root: BenchSplit
+    var tabs: TabBox!
+
+    func showTab(_ t: String) { tabs.show(t == "desk" ? 1 : 0) }
     let splits: [BenchSplit]
 
     init(b: BenchController) {
@@ -647,7 +657,10 @@ final class BenchLayout {
         let editors = BenchSplit(key: "editors", vertical: true, min0: 260, min1: 260, def: 0.5,
                                  hosted(SidePanel(b: b, s: b.orig, clock: b.clock)), hosted(SidePanel(b: b, s: b.clone, clock: b.clock)))
         let rows = BenchSplit(key: "rows", vertical: false, min0: 240, min1: 64 + 110, def: 0.70, editors, bottom)
-        let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock)), rows, headH: 62)
+        let deskPane = hosted(DeskView(model: b.desk ?? DeskModel()))
+        let tb = TabBox(rows, deskPane)
+        tabs = tb
+        let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock)), tb, headH: 62)
         let col = LogColumn(b: b)
         b.logView = col
         root = BenchSplit(key: "column", vertical: true, min0: 700, min1: 220, fromEnd: true, def: 420, main, col)
@@ -739,7 +752,7 @@ final class ScreenMenu: NSObject, NSMenuDelegate {
         let win = NSMenu(title: "Window")
         win.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         win.addItem(NSMenuItem.separator())
-        for (t, tag) in [("Move Desk to screen", 1), ("Move Bench to screen", 2)] {
+        for (t, tag) in [("Move the window to screen", 2)] {
             let it = NSMenuItem(title: t, action: nil, keyEquivalent: "")
             let sub = NSMenu(title: t); sub.delegate = self
             it.tag = tag
@@ -769,4 +782,20 @@ final class ScreenMenu: NSObject, NSMenuDelegate {
         if which == 1 { if let w = desk() { Screens.move(w, to: sc) } }
         else { BenchController.shared.act(["cmd": "move_window", "window": "bench", "screen": String(i + 1)], .marko) }
     }
+}
+
+/// the two tabs of the one window: the bench grid, or the desk (both stay alive; only one is shown)
+final class TabBox: NSView {
+    let panes: [NSView]
+    private var shown = 0
+    init(_ a: NSView, _ b: NSView) {
+        panes = [a, b]
+        super.init(frame: NSRect(x: 0, y: 0, width: 1000, height: 800))
+        addSubview(a); addSubview(b)
+        b.isHidden = true
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    func show(_ i: Int) { shown = i; for (k, p) in panes.enumerated() { p.isHidden = k != i }; needsLayout = true }
+    override func layout() { super.layout(); for p in panes { p.frame = bounds } }
 }

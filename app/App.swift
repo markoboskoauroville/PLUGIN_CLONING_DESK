@@ -8,7 +8,7 @@ import AppKit
 import SwiftUI
 import AVFoundation
 
-let VERSION = 6
+let VERSION = 7
 let APP_NAME = "Plugin Cloning Desk (Mantra)"
 
 @main
@@ -35,32 +35,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let model = DeskModel()
 
     func applicationDidFinishLaunching(_ n: Notification) {
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1320, height: 860),
-                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-                         backing: .buffered, defer: false)
-        w.title = APP_NAME
-        w.titleVisibility = .hidden
-        w.titlebarAppearsTransparent = true
-        w.contentMinSize = NSSize(width: 1000, height: 640)
-        // v6: the log is a full-height column on the right (a divider, remembered), as on the bench
-        let split = BenchSplit(key: "desk.column", vertical: true, min0: 700, min1: 220, fromEnd: true, def: 380,
-                               hosted(DeskView(model: model)), hosted(LogPane(model: model).background(C.panel)))
-        w.contentView = split
-        w.delegate = self
-        w.center()
-        w.setFrameAutosaveName("PluginCloningDeskMain")
-        Screens.place(w, preferred: NSSize(width: 1320, height: 860))       // its last screen; the main display when that is gone
-        window = w
-        ScreenMenu.shared.desk = { [weak self] in self?.window }
-        ScreenMenu.shared.install()
-        w.makeKeyAndOrderFront(nil)
-        w.contentView?.layoutSubtreeIfNeeded()
-        DispatchQueue.main.async { split.restore() }
-        NSApp.activate(ignoringOtherApps: true)
-        enforceOneTitle()
-        DispatchQueue.main.async { self.enforceOneTitle() }
+        // v7, Marko 13.12.2026: "I am confused why I have two plugin Cloning Desk, open. I need only one."
+        // One instance: a second launch brings the first forward and quits. One window: the bench, with the desk as a tab.
+        let me = ProcessInfo.processInfo.processIdentifier
+        if let id = Bundle.main.bundleIdentifier,
+           let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0.processIdentifier != me }) {
+            other.activate(options: [.activateAllWindows])
+            exit(0)
+        }
         _ = BenchController.launchedAt
         BenchController.shared.desk = model
+        ScreenMenu.shared.install()
+        BenchController.shared.open()
+        window = BenchController.shared.window
+        enforceOneTitle()
+        DispatchQueue.main.async { self.enforceOneTitle() }
         model.start()
         Updater.checkAtStart()
     }
