@@ -319,11 +319,23 @@ final class DeskModel: ObservableObject {
                 if DeskModel.dbl(e["t"]) >= BenchController.launchedAt - 2 {
                     BenchController.shared.remote(e["args"] as? [String: Any] ?? [:])
                 }
+            case "bench.log":
+                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt - 2 { BenchController.shared.remoteLog(e["args"] as? [String: Any] ?? [:]) }
+            case "bench.step":
+                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt - 2 { BenchController.shared.remoteStep(e["args"] as? [String: Any] ?? [:]) }
             default: break
             }
             if type != "job.progress" {
                 let text = DeskModel.describe(type, e)
                 if !text.isEmpty { self.addLog(seq, type == "log" ? s("level") : "event", text, t) }
+                // the desk's own battery events also go to the bench column (only what happened since this app started)
+                if DeskModel.dbl(e["t"]) >= BenchController.launchedAt - 2 && !type.hasPrefix("bench.") && !type.hasPrefix("window.") {
+                    var bt = text
+                    if type == "run.started" { bt = "battery run started: \(self.runTitle), \(self.total) renders, about \(clock(DeskModel.dbl(e["eta_s"])))" }
+                    if type == "run.finished" { bt = "battery run \(s("state")) in \(clock(DeskModel.dbl(e["elapsed_s"]))): \(s("dir"))" }
+                    if type == "desk.plugin" { bt = "desk: plugin \(s("name")) on the desk" }
+                    if !bt.isEmpty { BenchController.shared.addLine("DESK", bt, error: type == "log" && s("level") == "error") }
+                }
             }
         }
         if type == "desk.plugin" { await refreshDesk() }
@@ -346,6 +358,7 @@ final class DeskModel: ObservableObject {
         case "window.connected", "window.disconnected", "server.started": return type == "server.started" ? "desk service started on port \(s("port"))" : ""
         case "run.started", "run.finished", "desk.plugin", "desk.loading", "run.stopping": return ""
         case "bench.cmd": return "bench: \(str((e["args"] as? [String: Any])?["cmd"])) (by API)"
+        case "bench.log", "bench.step": return ""
         default: return type
         }
     }

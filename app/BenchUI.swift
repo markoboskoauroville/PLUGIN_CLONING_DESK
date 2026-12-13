@@ -1,6 +1,7 @@
-// THE BENCH, drawn: the activity strip (what Fable does now, the test n/N and ETA, the log of every action with its
-// source), the A/B bar, the two halves ORIGINAL | CLONE with each plugin's own editor, the transport and the two
-// waveform lanes VOX and GUITAR with a shared playhead, region and loop. A control Fable touches flashes orange.
+// THE BENCH, drawn (v4: a resizable grid). AppKit split views hold SwiftUI panes: [ everything | the log column ],
+// inside everything [ controls / [ ORIGINAL | CLONE ] / [ transport / [ VOX / GUITAR ] ] ]. Every divider can be dragged,
+// the layout is remembered, RESET LAYOUT restores it. The column on the right, full height: FABLE NOW, the step n/N and
+// ETA, then every line of the bench's event bus (newest at the bottom). A control Fable touches flashes orange.
 import AppKit
 import SwiftUI
 
@@ -39,101 +40,24 @@ struct BenchButton: View {
     }
 }
 
-struct BenchView: View {
-    @ObservedObject var b: BenchController
-    @ObservedObject var desk: DeskModel
-    let clock: BenchClock
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Color.clear.frame(width: 70)
-                Text("THE BENCH  ·  ORIGINAL (A)  |  CLONE (B)").font(ui(13, .bold)).tracking(1.2)
-                Spacer()
-                Text("black box only: hosted through Apple's Audio Unit API").font(ui(10)).foregroundColor(C.dim)
-                Text("v\(VERSION)").font(ui(11, .semibold)).foregroundColor(C.dim)
-            }.padding(.horizontal, 12).frame(height: 28)
-            ActivityStrip(b: b, desk: desk).frame(height: 128)
-            Hairline()
-            ControlBar(b: b, clock: clock)
-            Hairline()
-            HStack(spacing: 12) {
-                SidePanel(b: b, s: b.orig, clock: clock)
-                SidePanel(b: b, s: b.clone, clock: clock)
-            }
-            .padding(10)
-            Hairline()
-            TransportBar(b: b, clock: clock)
-            LanesView(b: b, clock: clock).frame(height: 250)
-        }
-        .background(C.bg)
-        .foregroundColor(C.text)
-    }
-}
-
-// ---------------------------------------------------------------- activity strip
-struct ActivityStrip: View {
-    @ObservedObject var b: BenchController
-    @ObservedObject var desk: DeskModel
-    var body: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("FABLE NOW:").font(ui(24, .heavy)).foregroundColor(b.flash.contains("fable") ? BC.flash : C.accent)
-                    Text(b.fableNow).font(ui(24, .semibold)).lineLimit(2)
-                }
-                TimelineView(.periodic(from: Date(), by: 1.0)) { ctx in
-                    Text(runLine(ctx.date)).font(ui(15, .semibold)).foregroundColor(desk.running ? C.amber : C.dim).lineLimit(1)
-                }
-                if !b.engineNote.isEmpty { Text(b.engineNote).font(ui(13)).foregroundColor(C.red) }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("BENCH LOG  ·  MARKO = by mouse, FABLE = by API").font(ui(10, .semibold)).foregroundColor(C.dim)
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 1) {
-                        ForEach(b.log) { l in
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(l.time).font(mono(11)).foregroundColor(C.dim)
-                                Text(l.src).font(mono(11, .bold)).foregroundColor(l.src == "FABLE" ? BC.flash : (l.src == "MARKO" ? BC.play : C.dim))
-                                    .frame(width: 50, alignment: .leading)
-                                Text(l.text).font(mono(11)).lineLimit(1).textSelection(.enabled)
-                            }
-                        }
-                    }
-                }
-            }
-            .frame(width: 900)
-        }
-        .padding(.horizontal, 14).padding(.vertical, 8)
-    }
-
-    func runLine(_ now: Date) -> String {
-        if desk.running {
-            return "TEST \(desk.n) / \(desk.total)  ·  \(desk.current)  ·  ETA \(clock(desk.timeLeft(now)))"
-        }
-        if desk.runState != "idle" { return "last battery run: \(desk.runState)  ·  \(desk.runTitle)" }
-        return "no battery running"
-    }
-}
-
 // ---------------------------------------------------------------- A/B, match, link, master, stems
 struct ControlBar: View {
     @ObservedObject var b: BenchController
     @ObservedObject var clock: BenchClock
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 10) {
+            Color.clear.frame(width: 62)
             Text("LISTEN").font(ui(12, .bold)).foregroundColor(C.dim)
-            BenchButton(label: "A · ORIGINAL", on: b.listening == "orig", color: BC.a, flashing: b.flash.contains("listen.orig"), big: true) {
+            BenchButton(label: "A · ORIGINAL", on: b.listening == "orig", color: BC.a, flashing: b.flash.contains("listen.orig")) {
                 b.act(["cmd": "listen", "side": "orig"], .marko)
             }
-            BenchButton(label: "B · CLONE", on: b.listening == "clone", color: BC.b, flashing: b.flash.contains("listen.clone"), big: true) {
+            BenchButton(label: "B · CLONE", on: b.listening == "clone", color: BC.b, flashing: b.flash.contains("listen.clone")) {
                 b.act(["cmd": "listen", "side": "clone"], .marko)
             }
             Rectangle().fill(C.line).frame(width: 1, height: 36)
             BenchButton(label: "LEVEL MATCH", on: b.match, color: C.amber, flashing: b.flash.contains("match")) { b.act(["cmd": "match"], .marko) }
             Text(b.match ? "clone trim \(String(format: "%+.1f", b.clone.trimDb)) dB" : "A \(dbText(clock.rmsO))  ·  B \(dbText(clock.rmsC))")
-                .font(mono(12)).foregroundColor(C.dim).frame(width: 210, alignment: .leading)
+                .font(mono(12)).foregroundColor(C.dim).frame(width: 170, alignment: .leading)
             BenchButton(label: "LINK A → B", on: b.link, color: C.green, flashing: b.flash.contains("link")) { b.act(["cmd": "link"], .marko) }
             Rectangle().fill(C.line).frame(width: 1, height: 36)
             ForEach(["vox", "guitar"], id: \.self) { st in
@@ -153,8 +77,10 @@ struct ControlBar: View {
                    in: -60...0, onEditingChanged: { editing in
                        if !editing { b.addLog(.marko, String(format: "MASTER %.1f dB", b.masterDb)) }
                    })
-                .frame(width: 260)
+                .frame(minWidth: 120, maxWidth: 220)
             Text(String(format: "%.1f dB", b.masterDb)).font(mono(13, .semibold)).frame(width: 70, alignment: .trailing)
+            BenchButton(label: "RESET LAYOUT") { b.resetLayout(); b.addLog(.marko, "RESET LAYOUT") }
+            Text("v\(VERSION)").font(ui(11, .semibold)).foregroundColor(C.dim)
         }
         .padding(.horizontal, 14).frame(height: 62)
     }
@@ -309,55 +235,55 @@ struct TransportBar: View {
     }
 }
 
-// ---------------------------------------------------------------- the two lanes, ruler, playhead
-struct LanesView: View {
+
+// ---------------------------------------------------------------- one waveform lane (the first carries the time ruler)
+struct LaneView: View {
     @ObservedObject var b: BenchController
     @ObservedObject var clock: BenchClock
-    @State private var dragA: Double? = nil
-    @State private var dragB: Double? = nil
+    let idx: Int
     let labelW: CGFloat = 96
-    let rulerH: CGFloat = 22
+    var rulerH: CGFloat { idx == 0 ? 22 : 0 }
 
     var body: some View {
         GeometryReader { g in
             let w = max(10, g.size.width - labelW)
-            let laneH = (g.size.height - rulerH) / 2
             ZStack(alignment: .topLeading) {
-                Canvas { ctx, size in drawAll(ctx, size, w: w, laneH: laneH) }
-                // labels
+                Canvas { ctx, size in draw(ctx, size, w: w) }
                 VStack(alignment: .leading, spacing: 0) {
                     Color.clear.frame(height: rulerH)
-                    laneLabel("VOX", b.progV, b.peaksV.isEmpty, b.voxPath.isEmpty).frame(height: laneH)
-                    laneLabel("GUITAR", b.progG, b.peaksG.isEmpty, b.guitarPath.isEmpty).frame(height: laneH)
-                }.frame(width: labelW)
-                // the hit area
+                    label.frame(maxHeight: .infinity)
+                }.frame(width: labelW, height: g.size.height)
                 Color.clear.contentShape(Rectangle())
                     .frame(width: w, height: g.size.height)
                     .gesture(DragGesture(minimumDistance: 0)
                         .onChanged { v in
-                            if dragA == nil { dragA = t(v.startLocation.x, w) }
-                            dragB = t(v.location.x, w)
+                            if clock.dragA == nil { clock.dragA = t(v.startLocation.x, w) }
+                            clock.dragB = t(v.location.x, w)
                         }
                         .onEnded { v in
                             let a = t(v.startLocation.x, w), e = t(v.location.x, w)
                             if abs(v.location.x - v.startLocation.x) < 4 { b.act(["cmd": "seek", "s": a], .marko) }
                             else { b.act(["cmd": "region", "start_s": min(a, e), "end_s": max(a, e)], .marko) }
-                            dragA = nil; dragB = nil
+                            clock.dragA = nil; clock.dragB = nil
                         })
                     .offset(x: labelW)
             }
-            .overlay(RoundedRectangle(cornerRadius: 2).stroke(b.flash.contains("lanes") ? BC.flash : Color.clear, lineWidth: 4))
+            .overlay(Rectangle().stroke(b.flash.contains("lanes") ? BC.flash : Color.clear, lineWidth: 3))
         }
         .background(Color.black.opacity(0.25))
     }
 
-    func laneLabel(_ name: String, _ prog: Double, _ empty: Bool, _ missing: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+    var label: some View {
+        let name = idx == 0 ? "VOX" : "GUITAR"
+        let prog = idx == 0 ? b.progV : b.progG
+        let empty = (idx == 0 ? b.peaksV : b.peaksG).isEmpty
+        let missing = (idx == 0 ? b.voxPath : b.guitarPath).isEmpty
+        return VStack(alignment: .leading, spacing: 4) {
             Text(name).font(ui(15, .heavy))
             if missing { Text("no file").font(ui(10)).foregroundColor(C.dim) }
             else if empty { Text("reading \(Int(prog * 100)) %").font(ui(10)).foregroundColor(C.amber) }
         }
-        .padding(.leading, 12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .padding(.leading, 12).frame(maxWidth: .infinity, alignment: .leading)
     }
 
     func t(_ x: CGFloat, _ w: CGFloat) -> Double {
@@ -370,37 +296,36 @@ struct LanesView: View {
         return labelW + CGFloat((t - b.viewStart) / span) * w
     }
 
-    func drawAll(_ ctx: GraphicsContext, _ size: CGSize, w: CGFloat, laneH: CGFloat) {
-        // ruler
+    func draw(_ ctx: GraphicsContext, _ size: CGSize, w: CGFloat) {
         let span = max(0.001, b.viewEnd - b.viewStart)
-        let steps: [Double] = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
-        let step = steps.first(where: { span / $0 <= 24 }) ?? 600
-        var tk = (b.viewStart / step).rounded(.up) * step
-        while tk <= b.viewEnd {
-            let px = x(tk, w)
-            ctx.fill(Path(CGRect(x: px, y: rulerH - 7, width: 1, height: 7)), with: .color(C.dim))
-            ctx.draw(Text(hms(tk)).font(mono(10)).foregroundColor(C.dim), at: CGPoint(x: px + 3, y: 2), anchor: .topLeading)
-            tk += step
+        if idx == 0 {
+            let steps: [Double] = [0.1, 0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600]
+            let maxTicks = max(4.0, Double(w) / 90.0)
+            let step = steps.first(where: { span / $0 <= maxTicks }) ?? 600
+            var tk = (b.viewStart / step).rounded(.up) * step
+            while tk <= b.viewEnd {
+                let px = x(tk, w)
+                ctx.fill(Path(CGRect(x: px, y: rulerH - 7, width: 1, height: 7)), with: .color(C.dim))
+                ctx.draw(Text(hms(tk)).font(mono(10)).foregroundColor(C.dim), at: CGPoint(x: px + 3, y: 2), anchor: .topLeading)
+                tk += step
+            }
+            ctx.fill(Path(CGRect(x: labelW, y: rulerH - 1, width: w, height: 1)), with: .color(C.line))
         }
-        ctx.fill(Path(CGRect(x: labelW, y: rulerH - 1, width: w, height: 1)), with: .color(C.line))
-        // region (or the one being dragged)
+        let h = size.height - rulerH
         var ra = b.regionStart, rb = b.regionEnd
-        if let a = dragA, let e = dragB, abs(a - e) > 0.001 { ra = min(a, e); rb = max(a, e) }
+        if let a = clock.dragA, let e = clock.dragB, abs(a - e) > 0.001 { ra = min(a, e); rb = max(a, e) }
         if let ra, let rb {
             let x0 = max(labelW, x(ra, w)), x1 = min(labelW + w, x(rb, w))
             if x1 > x0 {
-                ctx.fill(Path(CGRect(x: x0, y: rulerH, width: x1 - x0, height: size.height - rulerH)), with: .color(C.accent.opacity(b.loop ? 0.20 : 0.11)))
-                ctx.fill(Path(CGRect(x: x0, y: rulerH, width: 1, height: size.height - rulerH)), with: .color(C.accent))
-                ctx.fill(Path(CGRect(x: x1 - 1, y: rulerH, width: 1, height: size.height - rulerH)), with: .color(C.accent))
+                ctx.fill(Path(CGRect(x: x0, y: rulerH, width: x1 - x0, height: h)), with: .color(C.accent.opacity(b.loop ? 0.20 : 0.11)))
+                ctx.fill(Path(CGRect(x: x0, y: rulerH, width: 1, height: h)), with: .color(C.accent))
+                ctx.fill(Path(CGRect(x: x1 - 1, y: rulerH, width: 1, height: h)), with: .color(C.accent))
             }
         }
-        // lanes
-        for (i, pk) in [b.peaksV, b.peaksG].enumerated() {
-            let top = rulerH + CGFloat(i) * laneH
-            let mid = top + laneH / 2
-            ctx.fill(Path(CGRect(x: labelW, y: top + laneH - 1, width: w, height: 1)), with: .color(C.line))
-            let cols = pk.count / 2
-            guard cols > 0, b.duration > 0 else { continue }
+        let pk = idx == 0 ? b.peaksV : b.peaksG
+        let cols = pk.count / 2
+        let mid = rulerH + h / 2
+        if cols > 0 && b.duration > 0 && h > 4 {
             var path = Path()
             let n = Int(w)
             for px in 0..<n {
@@ -410,15 +335,314 @@ struct LanesView: View {
                 let c1 = max(c0, min(cols - 1, Int(t1 / b.duration * Double(cols))))
                 var mn: Float = 0, mx: Float = 0
                 for c in c0...c1 { mn = min(mn, pk[2 * c]); mx = max(mx, pk[2 * c + 1]) }
-                let y0 = mid - CGFloat(mx) * (laneH / 2 - 4), y1 = mid - CGFloat(mn) * (laneH / 2 - 4)
+                let y0 = mid - CGFloat(mx) * (h / 2 - 3), y1 = mid - CGFloat(mn) * (h / 2 - 3)
                 path.addRect(CGRect(x: labelW + CGFloat(px), y: y0, width: 1, height: max(1, y1 - y0)))
             }
-            ctx.fill(path, with: .color(i == 0 ? BC.a.opacity(0.85) : BC.b.opacity(0.85)))
+            ctx.fill(path, with: .color(idx == 0 ? BC.a.opacity(0.85) : BC.b.opacity(0.85)))
         }
-        // playhead
         let ph = x(clock.pos, w)
         if ph >= labelW && ph <= labelW + w {
             ctx.fill(Path(CGRect(x: ph - 1, y: 0, width: 2, height: size.height)), with: .color(b.playing ? BC.play : Color.white))
+        }
+    }
+}
+
+// ---------------------------------------------------------------- the column header: FABLE NOW, step, battery
+struct ColumnHeader: View {
+    @ObservedObject var b: BenchController
+    @ObservedObject var desk: DeskModel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("WHAT FABLE DOES  ·  every action, by mouse or by API").font(ui(10, .semibold)).foregroundColor(C.dim)
+            Text("FABLE NOW:").font(ui(16, .heavy)).foregroundColor(b.flash.contains("fable") ? BC.flash : C.accent)
+            Text(b.fableNow).font(ui(18, .semibold)).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            TimelineView(.periodic(from: Date(), by: 1.0)) { ctx in
+                VStack(alignment: .leading, spacing: 3) {
+                    if b.stepTotal > 0 || !b.stepText.isEmpty {
+                        Text(stepLine(ctx.date)).font(mono(13, .semibold)).foregroundColor(C.amber).lineLimit(2)
+                    }
+                    Text(runLine(ctx.date)).font(ui(12)).foregroundColor(desk.running ? C.amber : C.dim).lineLimit(2)
+                }
+            }
+            if !b.engineNote.isEmpty { Text(b.engineNote).font(ui(12)).foregroundColor(C.red).lineLimit(2) }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).padding(.top, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(C.panel)
+    }
+
+    func stepLine(_ now: Date) -> String {
+        let left = max(0, b.stepEta - now.timeIntervalSince(b.stepAt))
+        var s = b.stepTotal > 0 ? "STEP \(b.stepN) / \(b.stepTotal)" : "STEP"
+        if !b.stepText.isEmpty { s += "  ·  \(b.stepText)" }
+        if b.stepEta > 0 { s += "  ·  ETA \(clock(left))" }
+        return s
+    }
+
+    func runLine(_ now: Date) -> String {
+        if desk.running { return "BATTERY  test \(desk.n) / \(desk.total)  ·  \(desk.current)  ·  ETA \(clock(desk.timeLeft(now)))" }
+        if desk.runState != "idle" { return "last battery run: \(desk.runState)  ·  \(desk.runTitle)" }
+        return "no battery running"
+    }
+}
+
+// ---------------------------------------------------------------- the log column (AppKit text: selectable, fast)
+final class LogColumn: NSView {
+    let headH: CGFloat = 170
+    let header: NSView
+    let scroll: NSScrollView
+    let tv: NSTextView
+    let jump = NSButton(title: "↓ jump to newest", target: nil, action: nil)
+    private var lines = 0
+    static let font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
+    static let bold = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .bold)
+
+    init(b: BenchController) {
+        let h = NSHostingView(rootView: ColumnHeader(b: b, desk: b.desk ?? DeskModel()))
+        h.sizingOptions = []
+        header = h
+        let sv = NSTextView.scrollableTextView()
+        scroll = sv
+        tv = sv.documentView as! NSTextView
+        super.init(frame: NSRect(x: 0, y: 0, width: 480, height: 800))
+        tv.isEditable = false
+        tv.isSelectable = true
+        tv.drawsBackground = true
+        tv.backgroundColor = NSColor(calibratedRed: 0.05, green: 0.055, blue: 0.065, alpha: 1)
+        tv.textContainerInset = NSSize(width: 6, height: 6)
+        scroll.drawsBackground = true
+        scroll.backgroundColor = tv.backgroundColor
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = false
+        addSubview(header)
+        addSubview(scroll)
+        addSubview(jump)
+        jump.target = self
+        jump.action = #selector(jumpNow)
+        jump.bezelStyle = .rounded
+        jump.isHidden = true
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+
+    override func layout() {
+        super.layout()
+        let w = bounds.width, h = bounds.height
+        header.frame = NSRect(x: 0, y: 0, width: w, height: headH)
+        scroll.frame = NSRect(x: 0, y: headH, width: w, height: max(0, h - headH))
+        jump.sizeToFit()
+        jump.frame.origin = NSPoint(x: max(4, w - jump.frame.width - 22), y: max(headH, h - jump.frame.height - 10))
+    }
+
+    var atBottom: Bool {
+        let vis = scroll.contentView.bounds
+        return vis.maxY >= tv.frame.height - 30
+    }
+
+    @objc func scrolled() { jump.isHidden = atBottom }
+    @objc func jumpNow() { tv.scrollToEndOfDocument(nil); jump.isHidden = true }
+
+    static func color(_ src: String) -> NSColor {
+        switch src {
+        case "FABLE": return NSColor(calibratedRed: 1.0, green: 0.58, blue: 0.18, alpha: 1)
+        case "MARKO": return NSColor(calibratedRed: 0.35, green: 0.90, blue: 0.48, alpha: 1)
+        case "DESK": return NSColor(calibratedRed: 0.98, green: 0.80, blue: 0.30, alpha: 1)
+        case "BUILD": return NSColor(calibratedRed: 0.30, green: 0.80, blue: 1.0, alpha: 1)
+        case "ERROR": return NSColor(calibratedRed: 1.0, green: 0.36, blue: 0.36, alpha: 1)
+        case "LINK": return NSColor(calibratedRed: 0.75, green: 0.55, blue: 1.0, alpha: 1)
+        default: return NSColor(white: 0.62, alpha: 1)
+        }
+    }
+
+    static func attr(_ l: BenchLine) -> NSAttributedString {
+        let m = NSMutableAttributedString()
+        m.append(NSAttributedString(string: l.time + "  ", attributes: [.font: font, .foregroundColor: NSColor(white: 0.5, alpha: 1)]))
+        m.append(NSAttributedString(string: l.src.padding(toLength: 6, withPad: " ", startingAt: 0) + " ",
+                                    attributes: [.font: bold, .foregroundColor: color(l.src)]))
+        let tc: NSColor = l.src == "ERROR" ? color("ERROR") : NSColor(white: 0.92, alpha: 1)
+        m.append(NSAttributedString(string: l.text + "\n", attributes: [.font: font, .foregroundColor: tc]))
+        return m
+    }
+
+    func fill(_ ls: [BenchLine]) {
+        let m = NSMutableAttributedString()
+        for l in ls.suffix(2000) { m.append(LogColumn.attr(l)) }
+        tv.textStorage?.setAttributedString(m)
+        lines = min(2000, ls.count)
+        tv.scrollToEndOfDocument(nil)
+    }
+
+    func append(_ l: BenchLine) {
+        guard let ts = tv.textStorage else { return }
+        let bottom = atBottom
+        ts.append(LogColumn.attr(l))
+        lines += 1
+        if lines > 2200 {
+            let str = ts.string as NSString
+            var idx = 0, cut = 0
+            while cut < lines - 2000 {
+                let r = str.range(of: "\n", options: [], range: NSRange(location: idx, length: str.length - idx))
+                if r.location == NSNotFound { break }
+                idx = r.location + 1; cut += 1
+            }
+            ts.deleteCharacters(in: NSRange(location: 0, length: idx))
+            lines -= cut
+        }
+        if bottom { tv.scrollToEndOfDocument(nil) } else { jump.isHidden = false }
+    }
+}
+
+// ---------------------------------------------------------------- the grid
+/// a split of two panes with a visible, draggable divider; remembers its position (a fraction, or the second pane's size)
+final class BenchSplit: NSSplitView, NSSplitViewDelegate {
+    let key: String
+    let min0: CGFloat
+    let min1: CGFloat
+    let fromEnd: Bool
+    let def: Double
+    var ready = false
+
+    init(key: String, vertical: Bool, min0: CGFloat, min1: CGFloat, fromEnd: Bool = false, def: Double, _ a: NSView, _ b: NSView) {
+        self.key = key; self.min0 = min0; self.min1 = min1; self.fromEnd = fromEnd; self.def = def
+        super.init(frame: NSRect(x: 0, y: 0, width: 1000, height: 800))
+        isVertical = vertical
+        dividerStyle = .thick
+        delegate = self
+        addSubview(a)
+        addSubview(b)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var dividerThickness: CGFloat { 7 }
+    override var dividerColor: NSColor { NSColor(white: 0.30, alpha: 1) }
+
+    var total: CGFloat { isVertical ? bounds.width : bounds.height }
+    var position: CGFloat {
+        guard let f = subviews.first?.frame else { return 0 }
+        return isVertical ? f.width : f.height
+    }
+    var defaultsKey: String { "bench.split." + key }
+
+    func clamp(_ p: CGFloat) -> CGFloat {
+        let hi = total - min1 - dividerThickness
+        if hi < min0 { return max(0, total * (min0 / max(1, min0 + min1))) }
+        return max(min0, min(hi, p))
+    }
+
+    func splitView(_ s: NSSplitView, constrainMinCoordinate p: CGFloat, ofSubviewAt i: Int) -> CGFloat { max(p, min0) }
+    func splitView(_ s: NSSplitView, constrainMaxCoordinate p: CGFloat, ofSubviewAt i: Int) -> CGFloat {
+        min(p, total - min1 - dividerThickness)
+    }
+    func splitView(_ s: NSSplitView, canCollapseSubview v: NSView) -> Bool { false }
+
+    /// the window resized: keep the second pane's size (fromEnd: the log column) or the fraction
+    func splitView(_ s: NSSplitView, resizeSubviewsWithOldSize old: NSSize) {
+        guard subviews.count == 2 else { adjustSubviews(); return }
+        let oldTotal = isVertical ? old.width : old.height
+        let p = position
+        var np: CGFloat
+        if oldTotal < 2 { np = fromEnd ? total - CGFloat(def) - dividerThickness : total * CGFloat(def) }
+        else if fromEnd { np = total - (oldTotal - p) }
+        else { np = p / oldTotal * total }
+        place(clamp(np))
+    }
+
+    func place(_ p: CGFloat) {
+        guard subviews.count == 2 else { return }
+        let t = dividerThickness, b = bounds
+        if isVertical {
+            subviews[0].frame = NSRect(x: 0, y: 0, width: p, height: b.height)
+            subviews[1].frame = NSRect(x: p + t, y: 0, width: max(0, b.width - p - t), height: b.height)
+        } else {
+            subviews[0].frame = NSRect(x: 0, y: 0, width: b.width, height: p)
+            subviews[1].frame = NSRect(x: 0, y: p + t, width: b.width, height: max(0, b.height - p - t))
+        }
+    }
+
+    func splitViewDidResizeSubviews(_ n: Notification) {
+        guard ready, total > 50 else { return }
+        let v: Double = fromEnd ? Double(total - position - dividerThickness) : Double(position / total)
+        UserDefaults.standard.set(v, forKey: defaultsKey)
+    }
+
+    func apply(_ v: Double) {
+        let p = fromEnd ? total - CGFloat(v) - dividerThickness : CGFloat(v) * total
+        place(clamp(p))
+    }
+
+    func restore() {
+        let v = UserDefaults.standard.object(forKey: defaultsKey) as? Double ?? def
+        apply(v)
+        ready = true
+    }
+
+    func reset() {
+        UserDefaults.standard.removeObject(forKey: defaultsKey)
+        ready = false
+        apply(def)
+        ready = true
+    }
+}
+
+/// a fixed-height head over a body that takes the rest
+final class HeadBody: NSView {
+    let head: NSView
+    let body: NSView
+    let headH: CGFloat
+    init(_ head: NSView, _ body: NSView, headH: CGFloat) {
+        self.head = head; self.body = body; self.headH = headH
+        super.init(frame: NSRect(x: 0, y: 0, width: 1000, height: 800))
+        addSubview(head); addSubview(body)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+    override var isFlipped: Bool { true }
+    override func layout() {
+        super.layout()
+        head.frame = NSRect(x: 0, y: 0, width: bounds.width, height: headH)
+        body.frame = NSRect(x: 0, y: headH, width: bounds.width, height: max(0, bounds.height - headH))
+    }
+}
+
+func hosted<V: View>(_ v: V) -> NSView {
+    let h = NSHostingView(rootView: v)
+    h.sizingOptions = []
+    return h
+}
+
+/// the whole bench window: [ [controls / [ORIGINAL | CLONE] / [transport / [VOX / GUITAR]]] | log column ]
+final class BenchLayout {
+    let root: BenchSplit
+    let splits: [BenchSplit]
+
+    init(b: BenchController) {
+        let lanes = BenchSplit(key: "lanes", vertical: false, min0: 60, min1: 40, def: 0.5,
+                               hosted(LaneView(b: b, clock: b.clock, idx: 0)), hosted(LaneView(b: b, clock: b.clock, idx: 1)))
+        let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock)), lanes, headH: 64)
+        let editors = BenchSplit(key: "editors", vertical: true, min0: 320, min1: 320, def: 0.5,
+                                 hosted(SidePanel(b: b, s: b.orig, clock: b.clock)), hosted(SidePanel(b: b, s: b.clone, clock: b.clock)))
+        let rows = BenchSplit(key: "rows", vertical: false, min0: 240, min1: 64 + 110, def: 0.70, editors, bottom)
+        let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock)), rows, headH: 62)
+        let col = LogColumn(b: b)
+        b.logView = col
+        root = BenchSplit(key: "column", vertical: true, min0: 900, min1: 220, fromEnd: true, def: 520, main, col)
+        splits = [root, rows, editors, lanes]
+    }
+
+    /// outer first, so the inner splits are measured in their real size
+    func restore() {
+        for s in splits {
+            s.restore()
+            s.window?.contentView?.layoutSubtreeIfNeeded()
+        }
+    }
+
+    func reset() {
+        for s in splits {
+            s.reset()
+            s.window?.contentView?.layoutSubtreeIfNeeded()
         }
     }
 }

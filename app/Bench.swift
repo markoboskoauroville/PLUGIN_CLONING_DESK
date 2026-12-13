@@ -12,7 +12,7 @@ import CoreAudioKit
 import Accelerate
 import SwiftUI
 
-enum Src: String { case marko = "MARKO", fable = "FABLE", bench = "BENCH" }
+enum Src: String { case marko = "MARKO", fable = "FABLE", bench = "BENCH", desk = "DESK", link = "LINK", build = "BUILD", error = "ERROR" }
 
 struct BenchLine: Identifiable {
     let id: Int
@@ -56,7 +56,9 @@ final class BenchSide {
     var editorView: NSView?
     var editorVC: NSViewController?
     var editorNote = ""
-    var linkToken: AUParameterObserverToken?
+    var obsToken: AUParameterObserverToken?
+    var tree: AUParameterTree?
+    var snapshot: [AUParameterAddress: AUValue] = [:]     // last known value of every parameter (for "a → b" lines)
     private var ring: [(Double, Double, Int)] = []     // (time, mean square, frames)
     private let lock = NSLock()
 
@@ -129,6 +131,8 @@ final class BenchClock: ObservableObject {
     @Published var pos = 0.0
     @Published var rmsO = -Double.infinity
     @Published var rmsC = -Double.infinity
+    @Published var dragA: Double? = nil      // a region being dragged on a lane (shared by both lanes)
+    @Published var dragB: Double? = nil
 }
 
 final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
@@ -170,7 +174,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     @Published var muteV = false
     @Published var muteG = false
     @Published var fableNow = "waiting for Fable"
-    @Published var log: [BenchLine] = []
+    var log: [BenchLine] = []
     @Published var flash: Set<String> = []
     @Published var voxPath = ""
     @Published var guitarPath = ""
@@ -180,6 +184,13 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     @Published var progV = 0.0
     @Published var progG = 0.0
     @Published var engineNote = ""
+    @Published var stepN = 0
+    @Published var stepTotal = 0
+    @Published var stepEta = 0.0
+    @Published var stepAt = Date()
+    @Published var stepText = ""
+    var layout: BenchLayout?
+    weak var logView: LogColumn?
 
     // files and scheduling
     var fileV: AVAudioFile?
@@ -212,12 +223,17 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             w.titlebarAppearsTransparent = true
             w.isReleasedWhenClosed = false
             w.contentMinSize = NSSize(width: 1400, height: 860)
-            let hv = NSHostingView(rootView: BenchView(b: self, desk: desk ?? DeskModel(), clock: clock))
-            hv.sizingOptions = []
-            w.contentView = hv
+            let lay = BenchLayout(b: self)
+            layout = lay
+            w.contentView = lay.root
             w.delegate = self
             w.center()
+            w.setFrameAutosaveName("PluginCloningDeskBench")
             window = w
+            logView?.fill(log)
+            w.makeKeyAndOrderFront(nil)
+            w.contentView?.layoutSubtreeIfNeeded()
+            DispatchQueue.main.async { lay.restore() }
         }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -240,11 +256,21 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
 
     func closeWindow() { window?.close() }
 
+    func resetLayout() {
+        if let w = window, let scr = w.screen ?? NSScreen.main {
+            let v = scr.visibleFrame
+            let sz = NSSize(width: min(2300, v.width), height: min(1300, v.height))
+            w.setFrame(NSRect(x: v.midX - sz.width / 2, y: v.midY - sz.height / 2, width: sz.width, height: sz.height), display: true)
+        }
+        layout?.reset()
+    }
+
     func windowWillClose(_ n: Notification) {
         stopPlay()
         engine.stop()
         isOpen = false
         timer?.invalidate(); timer = nil
+        flushChanges(force: true)
         addLog(.bench, "bench closed (engine stopped)")
         postState(force: true)
     }
@@ -389,7 +415,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         startEngine()
         guard engine.isRunning else { return }
         var s = position
-        if loop, let a = regionStart, let b = regionEnd, s < a || s >= b - 0.01 { s = a }
+        if let a = regionStart, let b = regionEnd, s < a || s >= b - 0.01 { s = a }      // a region is what he selected
         if s >= duration - 0.05 { s = regionStart ?? 0 }
         gen += 1
         segs = []; pending = 0
@@ -408,7 +434,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         let g = gen
         var start = nextFile
         let looping = loop && regionStart != nil && regionEnd != nil
-        let endLimit: AVAudioFramePosition = looping ? frame(regionEnd!) : lengthFrames
+        let endLimit: AVAudioFramePosition = regionEnd.map { min(lengthFrames, frame($0)) } ?? lengthFrames   // LOOP off: stops at the region end
         if start >= endLimit {
             if looping { start = frame(regionStart!) } else { return }
         }
@@ -450,9 +476,9 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         scheduleNext()
         if pending <= 0 {
             stopPlay(keep: true)
-            position = duration
+            position = regionEnd.map { min($0, duration) } ?? duration
             clock.pos = position
-            addLog(.bench, "reached the end")
+            addLog(.bench, regionEnd != nil ? "reached the region end: stopped" : "reached the end")
             postState(force: true)
         }
     }
@@ -511,7 +537,8 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         stopPlay()
         engine.stop()
         if let old = s.unit {
-            if let t = s.linkToken { old.auAudioUnit.parameterTree?.removeParameterObserver(t); s.linkToken = nil }
+            if let t = s.obsToken { s.tree?.removeParameterObserver(t); s.obsToken = nil }
+            s.tree = nil; s.snapshot = [:]
             old.removeTap(onBus: 0)
             engine.disconnectNodeOutput(old)
             engine.detach(old)
@@ -540,7 +567,8 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         s.bypass = false; s.delta = s.deltaParam.map { $0.value > ($0.minValue + $0.maxValue) / 2 } ?? false
         startEngine()
         if was { play() }
-        if s === orig { relink() }
+        observe(s)
+        if s === orig || s === clone { relink() }
         let lat = Int((s.latencyS * sr).rounded())
         addLog(.bench, "\(s.title): \(s.name) \(s.version) loaded, latency \(lat) samples, \(s.params.count) parameters")
         requestEditor(s)
@@ -580,30 +608,83 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     }
 
     // ---------------------------------------------------------------- link (original → clone)
-    func relink() {
-        if let u = orig.unit, let t = orig.linkToken { u.auAudioUnit.parameterTree?.removeParameterObserver(t); orig.linkToken = nil }
-        guard link, let tree = orig.unit?.auAudioUnit.parameterTree else { return }
-        orig.linkToken = tree.token(byAddingParameterObserver: { [weak self] addr, value in
-            DispatchQueue.main.async { self?.linkCopy(addr, value) }
+    /// one observer per side: every parameter change is logged ("ORIGINAL depth 5.0 → 6.2 (MARKO)"), and the original's
+    /// changes are copied to the clone while LINK is on
+    private func observe(_ s: BenchSide) {
+        guard let tree = s.unit?.auAudioUnit.parameterTree else { return }
+        s.tree = tree
+        var snap: [AUParameterAddress: AUValue] = [:]
+        for p in tree.allParameters { snap[p.address] = p.value }
+        s.snapshot = snap
+        s.obsToken = tree.token(byAddingParameterObserver: { [weak self, weak s] addr, value in
+            DispatchQueue.main.async { if let self, let s { self.paramChanged(s, addr, value) } }
         })
-        // copy everything once, so both start equal
-        for p in orig.params { linkCopy(p.address, p.value) }
     }
 
-    private func linkCopy(_ addr: AUParameterAddress, _ value: AUValue) {
-        guard link, let op = orig.unit?.auAudioUnit.parameterTree?.parameter(withAddress: addr) else { return }
+    func relink() {
+        guard link, orig.loaded, clone.loaded else { return }
+        // copy everything once, so both start equal (one summary line, not one per parameter)
+        quietUntil = Date().timeIntervalSince1970 + 1.0
+        var n = 0
+        for p in orig.params where linkCopy(p.address, p.value) { n += 1 }
+        addLog(.link, "LINK: \(n) parameters copied from ORIGINAL to CLONE")
+    }
+
+    // parameter-change lines, coalesced per parameter (a dragged knob is one line per ~0.3 s)
+    private struct PendingChange { let side: BenchSide; let p: AUParameter; let from: AUValue; var to: AUValue; var src: String; let first: Double; var last: Double }
+    private var pendingChanges: [String: PendingChange] = [:]
+    private var marks: [String: (String, Double)] = [:]      // "side:address" → (source, time) set by the API / link / buttons
+    private var quietUntil = 0.0
+
+    func mark(_ s: BenchSide, _ addr: AUParameterAddress, _ src: String) { marks["\(s.key):\(addr)"] = (src, Date().timeIntervalSince1970) }
+
+    private func paramChanged(_ s: BenchSide, _ addr: AUParameterAddress, _ value: AUValue) {
+        let old = s.snapshot[addr]
+        s.snapshot[addr] = value
+        if s === orig && link { _ = linkCopy(addr, value) }
+        guard let p = s.tree?.parameter(withAddress: addr), p.flags.contains(.flag_IsWritable) else { return }
+        guard old != value else { return }
+        let now = Date().timeIntervalSince1970
+        guard now >= quietUntil else { return }
+        let k = "\(s.key):\(addr)"
+        var src = "MARKO"
+        if let m = marks[k], now - m.1 < 1.0 { src = m.0 }
+        if src == "LINK" { return }          // the copy of an original's change: the original's line says it
+        if var pc = pendingChanges[k] { pc.to = value; pc.last = now; if src != "MARKO" { pc.src = src }; pendingChanges[k] = pc }
+        else { pendingChanges[k] = PendingChange(side: s, p: p, from: old ?? value, to: value, src: src, first: now, last: now) }
+    }
+
+    private func flushChanges(force: Bool = false) {
+        let now = Date().timeIntervalSince1970
+        for (k, pc) in pendingChanges where force || now - pc.last > 0.3 || now - pc.first > 1.0 {
+            pendingChanges[k] = nil
+            guard pc.from != pc.to else { continue }
+            addLine(pc.src == "MARKO" ? "MARKO" : pc.src, "\(pc.side.title) \(pc.p.displayName) \(valText(pc.p, pc.from)) → \(valText(pc.p, pc.to)) (\(pc.src))")
+        }
+    }
+
+    func valText(_ p: AUParameter, _ v: AUValue) -> String {
+        var x = v
+        let t = p.string(fromValue: &x)
+        return t.isEmpty ? String(format: "%.3g", Double(v)) : t
+    }
+
+    @discardableResult
+    private func linkCopy(_ addr: AUParameterAddress, _ value: AUValue) -> Bool {
+        guard link, let op = orig.tree?.parameter(withAddress: addr) ?? orig.unit?.auAudioUnit.parameterTree?.parameter(withAddress: addr) else { return false }
         let cps = clone.params
-        guard !cps.isEmpty else { return }
+        guard !cps.isEmpty else { return false }
         let kid = normKey(op.identifier), kname = normKey(op.displayName)
         guard let cp = cps.first(where: { $0.identifier == op.identifier }) ?? cps.first(where: { normKey($0.identifier) == kid })
-                ?? cps.first(where: { normKey($0.displayName) == kname }) else { return }
+                ?? cps.first(where: { normKey($0.displayName) == kname }) else { return false }
         var v = value
         if cp.minValue != op.minValue || cp.maxValue != op.maxValue {
             let span = op.maxValue - op.minValue
             let n = span != 0 ? (value - op.minValue) / span : 0
             v = cp.minValue + n * (cp.maxValue - cp.minValue)
         }
-        if cp.value != v { cp.value = v }
+        if cp.value != v { mark(clone, cp.address, "LINK"); cp.value = v }
+        return true
     }
 
     // ---------------------------------------------------------------- the one entry for every action
@@ -669,6 +750,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             if let s = side(a) {
                 if let p = s.deltaParam {
                     s.delta = BenchController.bool(a["on"], default: !s.delta)
+                    mark(s, p.address, src.rawValue)
                     p.value = s.delta ? p.maxValue : p.minValue
                     text = "DELTA \(s.title) \(s.delta ? "on" : "off") (\(p.displayName))"
                 } else { text = "DELTA \(s.title): the plugin has no delta parameter" }
@@ -697,7 +779,9 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             text = String(format: "MASTER %.1f dB", masterDb); keys = ["master"]
         case "say":
             fableNow = a["text"] as? String ?? ""; text = "FABLE NOW: \(fableNow)"; keys = ["fable"]
-        case "log": text = a["text"] as? String ?? ""
+        case "log":
+            addLine((a["source"] as? String) ?? src.rawValue, a["text"] as? String ?? "", error: (a["level"] as? String ?? "") == "error")
+            text = ""
         case "set_param":
             if let s = side(a), let id = (a["id"] as? String) ?? (BenchController.num(a["id"]).map { String(Int($0)) }), let p = s.findParam(id) {
                 var v: Double? = nil
@@ -705,6 +789,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
                 else if let n = BenchController.num(a["norm"]) { v = Double(p.minValue) + n * Double(p.maxValue - p.minValue) }
                 else { v = BenchController.num(a["value"]) }
                 if let v {
+                    mark(s, p.address, src.rawValue)
                     p.value = AUValue(min(Double(p.maxValue), max(Double(p.minValue), v)))
                     text = "\(s.title) \(p.displayName) = \(p.string(fromValue: nil))"
                 } else { text = "set_param: no value" }
@@ -723,7 +808,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         case "rescan": rescan(); text = "rescan the Audio Units"; keys = ["rescan"]
         default: text = "unknown command \(cmd)"
         }
-        if !quiet { addLog(src, text) }
+        if !quiet && !text.isEmpty { addLog(src, text) }
         if src == .fable { flashKeys(keys) }
         objectWillChange.send()
         postState(force: true)
@@ -735,11 +820,37 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { [weak self] in for k in keys { self?.flash.remove(k) } }
     }
 
-    func addLog(_ src: Src, _ text: String) {
+    func addLog(_ src: Src, _ text: String) { addLine(src.rawValue, text, error: src == .error) }
+
+    /// the one event bus of the bench: every line goes to the column (newest at the bottom) and to state/bench_log_<date>.txt
+    func addLine(_ source: String, _ text: String, error: Bool = false) {
+        let now = Date()
         let f = DateFormatter(); f.dateFormat = "HH:mm:ss"
         logN += 1
-        log.insert(BenchLine(id: logN, time: f.string(from: Date()), src: src.rawValue, text: text), at: 0)
-        if log.count > 200 { log.removeLast(log.count - 200) }
+        let src = String(source.uppercased().prefix(6))
+        let clean = text.replacingOccurrences(of: "\n", with: " ⏎ ")
+        let l = BenchLine(id: logN, time: f.string(from: now), src: error ? "ERROR" : src, text: clean)
+        log.append(l)
+        if log.count > 2200 { log.removeFirst(log.count - 2000) }
+        logView?.append(l)
+        BenchLogFile.write(now, l)
+    }
+
+    /// POST /bench/log from anyone (SSE "bench.log")
+    func remoteLog(_ a: [String: Any]) {
+        let lvl = (a["level"] as? String ?? "").lowercased()
+        addLine((a["source"] as? String) ?? "FABLE", a["text"] as? String ?? "", error: lvl == "error")
+    }
+
+    /// POST /bench/step {n, total, eta_s, text} (SSE "bench.step"): the header of the column
+    func remoteStep(_ a: [String: Any]) {
+        stepN = Int(BenchController.num(a["n"]) ?? 0)
+        stepTotal = Int(BenchController.num(a["total"]) ?? 0)
+        stepEta = BenchController.num(a["eta_s"]) ?? 0
+        stepAt = Date()
+        stepText = a["text"] as? String ?? ""
+        addLine("FABLE", "STEP \(stepN)/\(stepTotal)" + (stepText.isEmpty ? "" : ": \(stepText)") + (stepEta > 0 ? "  (ETA \(hms(stepEta)))" : ""))
+        flashKeys(["fable"])
     }
 
     // ---------------------------------------------------------------- the clock: playhead, meters, match, state
@@ -752,6 +863,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
 
     private var lastMatch = 0.0
     private func tick() {
+        flushChanges()
         if playing { clock.pos = currentPos() }
         orig.rmsDb = orig.measure(); clone.rmsDb = clone.measure()
         clock.rmsO = orig.rmsDb; clock.rmsC = clone.rmsDb
@@ -877,5 +989,27 @@ enum Peaks {
         let d = out.withUnsafeBufferPointer { Data(buffer: $0) }
         try? d.write(to: cache, options: .atomic)
         return out
+    }
+}
+
+/// every bench line, appended to ~/Developer/PLUGIN_CLONING_DESK/state/bench_log_<date>.txt
+enum BenchLogFile {
+    static var handle: FileHandle?
+    static var day = ""
+    static func write(_ t: Date, _ l: BenchLine) {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+        let d = f.string(from: t)
+        if d != day || handle == nil {
+            try? handle?.close()
+            let dir = DeskModel.root + "/state"
+            try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            let path = dir + "/bench_log_\(d).txt"
+            if !FileManager.default.fileExists(atPath: path) { FileManager.default.createFile(atPath: path, contents: nil) }
+            handle = FileHandle(forWritingAtPath: path)
+            _ = try? handle?.seekToEnd()
+            day = d
+        }
+        let line = "\(l.time)  \(l.src.padding(toLength: 6, withPad: " ", startingAt: 0))  \(l.text)\n"
+        try? handle?.write(contentsOf: Data(line.utf8))
     }
 }
