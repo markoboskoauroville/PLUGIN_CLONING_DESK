@@ -178,6 +178,7 @@ final class DeskModel: ObservableObject {
         guard let d = await getJSON("/health", timeout: 2) as? [String: Any], d["ok"] as? Bool == true else { return false }
         let v = d["version"] as? Int ?? 0, port = d["port"] as? Int ?? 0
         let h = d["host"] as? [String: Any] ?? [:]
+        if let es = d["events_seq"] as? Int, es < lastSeq { lastSeq = 0 }      // a restarted service counts again
         let hl = (h["ok"] as? Bool == true) ? "Audio Plugin Host v\(DeskModel.str(h["version"])) answers" : "Audio Plugin Host is not answering (it starts when needed)"
         await MainActor.run { self.status = "desk service v\(v) · 127.0.0.1:\(port)"; self.hostLine = hl }
         return true
@@ -281,6 +282,7 @@ final class DeskModel: ObservableObject {
                 self.etaS = DeskModel.dbl(e["eta_s"]); self.etaAt = t; self.speedRatio = 1
                 let b = e["battery"] as? [String: Any] ?? [:]
                 self.runTitle = b["title"] as? String ?? ""
+                if let bn = b["name"] as? String, !bn.isEmpty { self.batteryName = bn }
                 self.jobs = (e["jobs"] as? [[String: Any]] ?? []).map { j in
                     JobRow(n: j["n"] as? Int ?? 0, key: j["key"] as? String ?? "", testId: j["test_id"] as? String ?? "",
                            title: j["title"] as? String ?? "", kind: j["kind"] as? String ?? "", role: j["role"] as? String ?? "",
@@ -303,7 +305,8 @@ final class DeskModel: ObservableObject {
                     self.jobs[i].headline = ok ? DeskModel.str(e["headline"]) : s("error")
                 }
                 let ch = DeskModel.charts(e["views"])
-                if !ch.isEmpty && s("role") != "ref" { self.charts = ch; self.chartsOf = s("key"); self.numbers = DeskModel.flat(e["headline"]) }
+                let of = s("analysis_of").isEmpty ? s("key") : s("analysis_of") + " (with its reference)"
+                if !ch.isEmpty && s("role") != "ref" { self.charts = ch; self.chartsOf = of; self.numbers = DeskModel.flat(e["headline"]) }
                 else if !ch.isEmpty && self.charts.isEmpty { self.charts = ch; self.chartsOf = s("key") }
             case "run.stopping": self.runState = "stopping"
             case "run.finished":

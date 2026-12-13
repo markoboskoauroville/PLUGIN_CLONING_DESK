@@ -328,17 +328,19 @@ struct ChartBox: View {
         // grid and labels
         let grid = GraphicsContext.Shading.color(.white.opacity(0.10))
         let ticks = niceTicks(y0, y1, 5)
+        let ystep = ticks.count > 1 ? abs(ticks[1] - ticks[0]) : 1.0
         for t in ticks {
             var p = Path(); p.move(to: CGPoint(x: L, y: py(t))); p.addLine(to: CGPoint(x: L + W, y: py(t)))
             ctx.stroke(p, with: grid, lineWidth: 1)
-            ctx.draw(Text(fmt(t)).font(.system(size: 8)).foregroundColor(.white.opacity(0.5)), at: CGPoint(x: L - 3, y: py(t)), anchor: .trailing)
+            ctx.draw(Text(fmt(t, ystep)).font(.system(size: 8)).foregroundColor(.white.opacity(0.5)), at: CGPoint(x: L - 3, y: py(t)), anchor: .trailing)
         }
         let xt: [Double] = c.xlog ? [20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].filter { tx($0) >= x0 && tx($0) <= x1 }
                                   : niceTicks(x0, x1, 6)
         for t in xt {
             var p = Path(); p.move(to: CGPoint(x: px(t), y: 4)); p.addLine(to: CGPoint(x: px(t), y: 4 + H))
             ctx.stroke(p, with: grid, lineWidth: 1)
-            let s = c.xlog ? (t >= 1000 ? "\(Int(t / 1000))k" : "\(Int(t))") : fmt(t)
+            let xstep = xt.count > 1 ? abs(xt[1] - xt[0]) : 1.0
+            let s = c.xlog ? (t >= 1000 ? "\(Int(t / 1000))k" : "\(Int(t))") : fmt(t, xstep)
             ctx.draw(Text(s).font(.system(size: 8)).foregroundColor(.white.opacity(0.5)), at: CGPoint(x: px(t), y: 4 + H + 7), anchor: .center)
         }
         // series
@@ -362,7 +364,14 @@ struct ChartBox: View {
         }
     }
 
-    func fmt(_ v: Double) -> String { abs(v) >= 100 || v == v.rounded() ? String(Int(v.rounded())) : String(format: "%.1f", v) }
+    /// as many decimals as the tick step needs: 0.25 apart -> two, 0.5 -> one, 5 -> none
+    func fmt(_ v: Double, _ step: Double) -> String {
+        var d = 0
+        var st = step
+        while st < 0.999 && d < 3 { st *= 10; d += 1 }
+        if d < 3 && abs(st - st.rounded()) > 0.01 { d += 1 }          // 2.5, 0.25 ... need one more
+        return String(format: "%.\(d)f", v)
+    }
 
     func niceTicks(_ a: Double, _ b: Double, _ n: Int) -> [Double] {
         let span = b - a
