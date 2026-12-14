@@ -84,14 +84,24 @@ enum LessonParser {
         if lines.first?.trimmingCharacters(in: .whitespaces) == "---",
            let end = lines.dropFirst().firstIndex(where: { $0.trimmingCharacters(in: .whitespaces) == "---" }) {
             var last = ""
+            var item: [(String, String)] = []           // a list item that is a map: "- book: ..." + indented "chapter: ..."
+            func closeItem() {
+                guard !item.isEmpty, !last.isEmpty else { return }
+                meta[last, default: []].append(mapLine(item)); item = []
+            }
             for raw in lines[1..<end] {
                 let t = raw.trimmingCharacters(in: .whitespaces)
                 if t.isEmpty || t.hasPrefix("#") { continue }
+                let indented = raw.hasPrefix(" ") || raw.hasPrefix("\t")
                 if t.hasPrefix("- ") && !last.isEmpty {
-                    meta[last, default: []].append(unquote(String(t.dropFirst(2))))
+                    closeItem()
+                    let v = String(t.dropFirst(2))
+                    if let kv = keyValue(v) { item = [kv] } else { meta[last, default: []].append(unquote(v)) }
                     continue
                 }
-                if let c = t.firstIndex(of: ":") {
+                if indented && !item.isEmpty, let kv = keyValue(t) { item.append(kv); continue }
+                closeItem()
+                if !indented, let c = t.firstIndex(of: ":") {
                     let k = t[..<c].trimmingCharacters(in: .whitespaces).lowercased()
                     let v = t[t.index(after: c)...].trimmingCharacters(in: .whitespaces)
                     last = k
@@ -103,6 +113,7 @@ enum LessonParser {
                     meta[last] = arr
                 }
             }
+            closeItem()
             lines = Array(lines[(end + 1)...])
         }
         var body = lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -121,6 +132,24 @@ enum LessonParser {
         let spokenField = (meta["spoken"] ?? []).joined(separator: " ")
         return LessonCard(id: id, order: order, title: title, body: body, books: meta["books"] ?? meta["book"] ?? meta["sources"] ?? [],
                           concepts: meta["concepts"] ?? [], spoken: spokenField, tryLine: tryLine)
+    }
+
+    static func keyValue(_ t: String) -> (String, String)? {
+        guard let c = t.firstIndex(of: ":"), t[..<c].allSatisfy({ $0.isLetter || $0 == "_" }), !t[..<c].isEmpty else { return nil }
+        return (String(t[..<c]).lowercased(), unquote(t[t.index(after: c)...].trimmingCharacters(in: .whitespaces)))
+    }
+
+    /// one source as one line: book · ch. chapter · section · pages
+    static func mapLine(_ kv: [(String, String)]) -> String {
+        var d: [String: String] = [:]
+        for (k, v) in kv where !v.isEmpty { d[k] = v }
+        var parts: [String] = []
+        if let b = d["book"] ?? d["title"] ?? d["source"] { parts.append(b) }
+        if let c = d["chapter"] { parts.append(c.lowercased().hasPrefix("ch") ? c : "ch. " + c) }
+        if let s = d["section"] { parts.append(s) }
+        if let p = d["pages"] ?? d["page"] { parts.append(p.lowercased().hasPrefix("p") ? p : "pp. " + p) }
+        for (k, v) in kv where !["book", "title", "source", "chapter", "section", "pages", "page"].contains(k) && !v.isEmpty { parts.append(v) }
+        return parts.joined(separator: " · ")
     }
 
     static func unquote(_ s: String) -> String {
@@ -529,7 +558,7 @@ struct LessonsView: View {
                     if !c.books.isEmpty {
                         HStack(alignment: .top, spacing: 6) {
                             Image(systemName: "book.closed").foregroundColor(theme.dim)
-                            Text(c.books.joined(separator: "  ·  ")).font(.system(size: 12)).foregroundColor(theme.dim)
+                            Text(c.books.joined(separator: "\n")).font(.system(size: 12)).foregroundColor(theme.dim).lineSpacing(3)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
