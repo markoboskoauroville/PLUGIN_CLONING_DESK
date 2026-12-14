@@ -298,7 +298,7 @@ struct MonitorStrip: View {
                 AAMFader(db: Binding(get: { mo.db }, set: { v in mo.set(db: v) }), tint: tint, live: mo.live, home: -12).frame(width: 40)
             }.frame(maxHeight: .infinity)
             Button { b.act(["cmd": "monitor", "do": "mute", "value": mo.mute ? "off" : "on"], .marko) } label: {
-                Text("MONITOR").font(.system(size: 11, weight: .bold)).tracking(1)
+                Text("MONITOR").font(.system(size: 11, weight: .bold)).tracking(0.5)
                     .frame(width: 74, height: 30)
                     .background(mo.mute ? Look.raised : tint.opacity(0.85), in: RoundedRectangle(cornerRadius: 4))
                     .foregroundStyle(mo.mute ? Look.muted : Look.onAccent)

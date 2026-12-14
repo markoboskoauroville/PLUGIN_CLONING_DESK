@@ -1,15 +1,15 @@
 // Skins.swift: the shared SKIN kit of every Mantra audio app (MANTRA_MANIFEST modules/audio-design-language.md, "SKINS" and
 // "The SKIN button", Marko 14.12.2026: "All these images pasted become options for different skins. Make in each application
 // a skin button, which is going to be a dropdown menu, and I can just choose between these few looks.").
-// Copied UNCHANGED into the app's sources (like kits/mac-gear). Four skins: PLATES (default), FOUNDRY, HEAVEN, COPPER.
+// Copied UNCHANGED into the app's sources (like kits/mac-gear). Four skins in the dropdown order COPPER (default, Marko's favourite: "the copper wins"), PLATES, FOUNDRY, HEAVEN.
 // Our own drawing and names: never the makers' logos or product names.
 //
 // Use:
 //   SkinStore.shared.skin            the Skin in force (palette, fonts, knob and meter style)
-//   SkinButton()                     the SKIN dropdown for the top bar (live switch, remembered in UserDefaults "skin")
-//   SkinKnob(frac:, size:)           a knob: dark cap + arc (PLATES, HEAVEN, COPPER) or cream cap + ring of LED dots (FOUNDRY)
+//   SkinButton()                     the SKIN dropdown for the top bar (live switch, remembered in UserDefaults "skin", default COPPER)
+//   SkinKnob(frac:, size:)           a knob: dark cap + arc (COPPER, PLATES, HEAVEN) or cream cap + ring of LED dots (FOUNDRY)
 //   SkinMeter(v:, width:)            a vertical meter, v = 0...1: solid bars (PLATES, COPPER) or LED dots (FOUNDRY, HEAVEN)
-//   SkinBackdrop()                   the window background: gradient, red/copper glow, honeycomb for COPPER
+//   SkinBackdrop()                   the window background: gradient, glow, and the soft honeycomb on every skin (needs kits/honeycomb/Honeycomb.swift)
 //   Observe SkinStore.shared in the root view and put .id(SkinStore.shared.id) on its content: the whole window restyles live.
 //   NotificationCenter name .skinChanged is posted on every switch (for an NSWindow.backgroundColor and the like).
 import SwiftUI
@@ -18,7 +18,7 @@ import AppKit
 extension Notification.Name { static let skinChanged = Notification.Name("mantra.skinChanged") }
 
 enum SkinID: String, CaseIterable, Identifiable {
-    case plates = "PLATES", foundry = "FOUNDRY", heaven = "HEAVEN", copper = "COPPER"
+    case copper = "COPPER", plates = "PLATES", foundry = "FOUNDRY", heaven = "HEAVEN"   // the dropdown order; COPPER is the default (Marko, 14.12.2026: "the copper wins")
     var id: String { rawValue }
 }
 enum SkinKnobStyle { case arc, ledRing }
@@ -42,9 +42,10 @@ struct Skin {
     // knob and fader cap
     let capTop: Color, capBottom: Color, capMark: Color, capLight: Bool
     let knob: SkinKnobStyle, meter: SkinMeterStyle, pointerDot: Bool, arcWidth: CGFloat
-    let honeycomb: Bool
-    // type: one scale factor (DIN Condensed is small for its point size), the labels' and the values' design
-    enum Face { case dinCondensed, sans, sansLight, mono }
+    /// the honeycomb's hairline tone: a light tone of the BACKGROUND's hue, never the accent (kits/honeycomb, on every skin)
+    let honeycombTint: Color
+    // type: one scale factor (the faces differ in apparent size), the labels' and the values' design
+    enum Face { case rounded, sans, sansLight, mono }       // v2 14.12.2026: no condensed face any more (titles: proportional, a little chubby)
     let labelFace: Face, valueFace: Face
     /// the strip colours (also what the E16's rings show for an app nobody coloured)
     let strips: [(Double, Double, Double)]
@@ -59,13 +60,13 @@ struct Skin {
 
     func font(_ size: CGFloat, _ face: Face) -> Font {
         switch face {
-        case .dinCondensed: return .custom("DIN Condensed", size: size)
+        case .rounded: return .system(size: size * 0.86, weight: .semibold, design: .rounded)
         case .sans: return .system(size: size * 0.80, weight: .semibold)
         case .sansLight: return .system(size: size * 0.78, weight: .light)
         case .mono: return .system(size: size * 0.76, weight: .bold, design: .monospaced)
         }
     }
-    /// titles, labels, names, in "DIN Condensed points" (other faces are scaled to match)
+    /// titles, labels, names, in title points (each face is scaled to match)
     func label(_ size: CGFloat) -> Font { font(size, labelFace) }
     /// numbers and readouts (HEAVEN: dot-matrix style monospaced)
     func value(_ size: CGFloat) -> Font { font(size, valueFace) }
@@ -77,8 +78,8 @@ struct Skin {
         accent: skinHex(0xf73c69), accent2: skinHex(0xff7387), meterBar: skinHex(0xcf3960), hot: skinHex(0xff7387), clip: skinHex(0xff1f33),
         glowColor: skinHex(0xf73c69), glowOpacity: 0.20,
         capTop: skinHex(0x4a4c51), capBottom: skinHex(0x242528), capMark: .white.opacity(0.92), capLight: false,
-        knob: .arc, meter: .bars, pointerDot: false, arcWidth: 2.5, honeycomb: false,
-        labelFace: .dinCondensed, valueFace: .dinCondensed,
+        knob: .arc, meter: .bars, pointerDot: false, arcWidth: 2.5, honeycombTint: skinHex(0xe4e6ee),
+        labelFace: .rounded, valueFace: .rounded,
         strips: [(0.969, 0.235, 0.412), (0.94, 0.45, 0.40), (0.86, 0.36, 0.52), (0.62, 0.63, 0.66), (0.80, 0.30, 0.34), (0.92, 0.60, 0.52)],
         masterRGB: (0.91, 0.91, 0.92))
 
@@ -89,8 +90,8 @@ struct Skin {
         accent: skinHex(0xe8222b), accent2: skinHex(0xd2ae54), meterBar: skinHex(0xd9232c), hot: skinHex(0xff5258), clip: skinHex(0xff2a2a),
         glowColor: skinHex(0xe8222b), glowOpacity: 0.06,
         capTop: skinHex(0xf3f1ec), capBottom: skinHex(0xb8b6b0), capMark: skinHex(0xe8222b), capLight: true,
-        knob: .ledRing, meter: .dots, pointerDot: true, arcWidth: 2.5, honeycomb: false,
-        labelFace: .sans, valueFace: .sans,
+        knob: .ledRing, meter: .dots, pointerDot: true, arcWidth: 2.5, honeycombTint: skinHex(0xf0eeea),
+        labelFace: .rounded, valueFace: .sans,
         strips: [(0.91, 0.13, 0.17), (0.82, 0.68, 0.33), (0.93, 0.92, 0.90), (0.75, 0.20, 0.22), (0.55, 0.55, 0.57), (0.96, 0.40, 0.36)],
         masterRGB: (0.82, 0.68, 0.33))
 
@@ -101,8 +102,8 @@ struct Skin {
         accent: skinHex(0xff4a3d), accent2: skinHex(0xff9a80), meterBar: skinHex(0xf04535), hot: skinHex(0xff8a70), clip: skinHex(0xff2a1f),
         glowColor: skinHex(0xff3b30), glowOpacity: 0.30,
         capTop: skinHex(0x3a3637), capBottom: skinHex(0x121011), capMark: .white.opacity(0.92), capLight: false,
-        knob: .arc, meter: .dots, pointerDot: false, arcWidth: 3.2, honeycomb: false,
-        labelFace: .sans, valueFace: .mono,
+        knob: .arc, meter: .dots, pointerDot: false, arcWidth: 3.2, honeycombTint: skinHex(0xf0d2cc),
+        labelFace: .rounded, valueFace: .mono,
         strips: [(1.0, 0.29, 0.24), (1.0, 0.52, 0.40), (0.85, 0.22, 0.22), (0.70, 0.56, 0.54), (0.96, 0.36, 0.30), (1.0, 0.66, 0.55)],
         masterRGB: (0.91, 0.88, 0.87))
 
@@ -113,8 +114,8 @@ struct Skin {
         accent: skinHex(0xe8a07a), accent2: skinHex(0xf2c0a2), meterBar: skinHex(0xd98e68), hot: skinHex(0xffcdb0), clip: skinHex(0xff4a3a),
         glowColor: skinHex(0xe8a07a), glowOpacity: 0.09,
         capTop: skinHex(0x3b3b3f), capBottom: skinHex(0x151517), capMark: .white.opacity(0.95), capLight: false,
-        knob: .arc, meter: .bars, pointerDot: true, arcWidth: 2.5, honeycomb: true,
-        labelFace: .sansLight, valueFace: .sansLight,
+        knob: .arc, meter: .bars, pointerDot: true, arcWidth: 2.5, honeycombTint: skinHex(0xeee8e2),
+        labelFace: .rounded, valueFace: .sansLight,
         strips: [(0.91, 0.63, 0.48), (0.80, 0.48, 0.34), (0.95, 0.76, 0.64), (0.62, 0.62, 0.65), (0.72, 0.40, 0.30), (0.86, 0.70, 0.58)],
         masterRGB: (0.89, 0.88, 0.87))
 
@@ -123,7 +124,7 @@ struct Skin {
     }
 }
 
-/// the skin in force; remembered per app in UserDefaults "skin"; default PLATES
+/// the skin in force; remembered per app in UserDefaults "skin"; default COPPER (nothing saved = COPPER)
 final class SkinStore: ObservableObject {
     static let shared = SkinStore()
     static let key = "skin"
@@ -134,7 +135,7 @@ final class SkinStore: ObservableObject {
         }
     }
     var skin: Skin { Skin.of(id) }
-    init() { id = SkinID(rawValue: UserDefaults.standard.string(forKey: SkinStore.key) ?? "") ?? .plates }
+    init() { id = SkinID(rawValue: UserDefaults.standard.string(forKey: SkinStore.key) ?? "") ?? .copper }
 }
 
 /// the SKIN button, a standard button placed directly next to the TOP button (Marko, 14.12.2026): a dropdown of the four looks, the one in force ticked; the choice restyles the app live
@@ -155,7 +156,7 @@ struct SkinButton: View {
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .accessibilityLabel("Skin").accessibilityIdentifier("skin")
-        .help("Skin: \(store.id.rawValue). Choose PLATES, FOUNDRY, HEAVEN or COPPER")
+        .help("Skin: \(store.id.rawValue). Choose COPPER, PLATES, FOUNDRY or HEAVEN")
     }
 }
 
@@ -240,7 +241,7 @@ struct SkinMeter: View {
     }
 }
 
-/// the window background: the skin's gradient, its glow, and for COPPER a faint honeycomb
+/// the window background: the skin's gradient, its glow, and the soft honeycomb (every skin; needs kits/honeycomb/Honeycomb.swift in the app)
 struct SkinBackdrop: View {
     @ObservedObject var store = SkinStore.shared
     var body: some View {
@@ -248,27 +249,7 @@ struct SkinBackdrop: View {
         ZStack {
             Rectangle().fill(sk.bg)
             Rectangle().fill(RadialGradient(colors: [sk.glowColor.opacity(sk.glowOpacity * 0.6), .clear], center: .bottom, startRadius: 0, endRadius: 520))
-            if sk.honeycomb {
-                Canvas { ctx, size in
-                    let r: CGFloat = 15, w = r * 1.7320508, step = r * 1.5
-                    var path = Path()
-                    var row = 0, y: CGFloat = 0
-                    while y < size.height + r {
-                        var x: CGFloat = (row % 2 == 0) ? 0 : w / 2
-                        while x < size.width + w {
-                            for k in 0..<6 {
-                                let a = (Double(k) * 60 + 30) * Double.pi / 180
-                                let p = CGPoint(x: x + r * CGFloat(cos(a)), y: y + r * CGFloat(sin(a)))
-                                if k == 0 { path.move(to: p) } else { path.addLine(to: p) }
-                            }
-                            path.closeSubpath()
-                            x += w
-                        }
-                        y += step; row += 1
-                    }
-                    ctx.stroke(path, with: .color(.white.opacity(0.035)), lineWidth: 0.8)
-                }.allowsHitTesting(false)
-            }
+            Honeycomb(tint: sk.honeycombTint, strength: 0.05)      // on every skin (Marko, 14.12.2026), kits/honeycomb
         }.ignoresSafeArea()
     }
 }

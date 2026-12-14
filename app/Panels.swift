@@ -141,7 +141,7 @@ struct TabsHead: View {
             }
             .frame(maxHeight: .infinity, alignment: .top)
         }
-        .background(ZStack { Look.panelGradient; Look.glow })
+        .background(SkinPanelBack())
     }
 }
 

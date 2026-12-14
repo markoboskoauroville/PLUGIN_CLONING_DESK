@@ -120,7 +120,7 @@ struct DeskView: View {
             Text("© 2026 Mantra Production").font(.caption).foregroundStyle(C.dim)
                 .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.vertical, 6)
         }
-        .background(C.bg)
+        .background(SkinPage())
         .foregroundColor(C.text)
         .sheet(isPresented: $picking) { PluginPicker(model: model, shown: $picking) }
     }
@@ -128,7 +128,7 @@ struct DeskView: View {
     var topRow: some View {
         HStack(spacing: 10) {
             Color.clear.frame(width: 70)              // the window's own buttons sit here
-            Text("PLUGIN CLONING DESK").font(ui(13, .bold)).tracking(1.2)
+            Text("PLUGIN CLONING DESK").font(ui(13, .bold)).tracking(0.5)
             Circle().fill(model.online ? C.green : C.red).frame(width: 7, height: 7)
             Text(model.status).font(ui(11)).foregroundColor(C.dim).lineLimit(1).layoutPriority(-1)
             Text(model.hostLine).font(ui(11)).foregroundColor(C.dim).lineLimit(1).layoutPriority(-2)

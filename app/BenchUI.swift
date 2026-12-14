@@ -134,7 +134,7 @@ struct ControlBar: View {
                 }
             }
             HStack(spacing: 10) {
-                Text("LISTEN").font(mono(11, .bold)).tracking(1).foregroundColor(C.dim)
+                Text("LISTEN").font(mono(11, .bold)).tracking(0.5).foregroundColor(C.dim)
                 BenchButton(label: "A · ORIGINAL", on: b.listening == "orig", color: BC.a, flashing: b.flash.contains("listen.orig")) {
                     b.act(["cmd": "listen", "side": "orig"], .marko)
                 }
@@ -150,7 +150,7 @@ struct ControlBar: View {
             }
             HStack(spacing: 8) {
                 ForEach(["vox", "guitar"], id: \.self) { st in
-                    Text(st.uppercased()).font(mono(11, .bold)).tracking(1).foregroundColor(st == "vox" ? BC.a : BC.b)
+                    Text(st.uppercased()).font(mono(11, .bold)).tracking(0.5).foregroundColor(st == "vox" ? BC.a : BC.b)
                     BenchButton(label: "S", on: b.solo == st, color: C.amber, flashing: b.flash.contains("solo.\(st)")) {
                         b.act(["cmd": "solo", "stem": st, "toggle": true], .marko)
                     }
@@ -161,7 +161,7 @@ struct ControlBar: View {
             }
             HStack(spacing: 10) {
                 BenchButton(label: "RESCAN", flashing: b.flash.contains("rescan")) { b.act(["cmd": "rescan"], .marko) }
-                Text("MASTER").font(mono(11, .bold)).tracking(1).foregroundColor(b.flash.contains("master") ? BC.flash : C.dim)
+                Text("MASTER").font(mono(11, .bold)).tracking(0.5).foregroundColor(b.flash.contains("master") ? BC.flash : C.dim)
                 Slider(value: Binding(get: { b.masterDb }, set: { v in b.act(["cmd": "master_db", "db": v], .marko, quiet: true) }),
                        in: -60...0, onEditingChanged: { editing in
                            if !editing { b.addLog(.marko, String(format: "MASTER %.1f dB", b.masterDb)) }
@@ -616,7 +616,7 @@ struct ColumnHeader: View {
         }
         .padding(.horizontal, 12).padding(.top, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(C.panel)
+        .background(SkinPanelBack())
     }
 
     func stepLine(_ now: Date) -> String {
@@ -647,6 +647,7 @@ final class LogColumn: NSView {
     let scroll: NSScrollView
     let tv: NSTextView
     let jump = NSButton(title: "↓ jump to newest", target: nil, action: nil)
+    let honey = HoneycombNSView(tint: Look.honeyNS, strength: 0.05)   // v23: the soft honeycomb behind the log (kits/honeycomb)
     private var lines = 0
     static let font = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .regular)
     static let bold = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .bold)
@@ -667,13 +668,14 @@ final class LogColumn: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: 480, height: 800))
         tv.isEditable = false
         tv.isSelectable = true
-        tv.drawsBackground = true
+        tv.drawsBackground = false                       // v23: the honeycomb shows through; the page colour is the window's
         tv.backgroundColor = Look.nsBg
         tv.textContainerInset = NSSize(width: 6, height: 6)
-        scroll.drawsBackground = true
+        scroll.drawsBackground = false
         scroll.backgroundColor = tv.backgroundColor
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = false
+        addSubview(honey)
         addSubview(header)
         addSubview(scroll)
         addSubview(monitor)
@@ -693,6 +695,7 @@ final class LogColumn: NSView {
     override func layout() {
         super.layout()
         let w = bounds.width, h = bounds.height
+        honey.frame = bounds
         let hH = showLog ? headH : 0
         header.isHidden = !showLog; scroll.isHidden = !showLog
         header.frame = NSRect(x: 0, y: 0, width: w, height: hH)
@@ -979,7 +982,7 @@ final class BenchLayout {
                                hosted(LaneView(b: b, clock: b.clock, idx: 0)), hosted(LaneView(b: b, clock: b.clock, idx: 1)))
         let songAndLanes = BenchSplit(key: "song", vertical: false, min0: 90, min1: 100, def: 0.34,
                                       hosted(SongView(b: b, clock: b.clock)), lanes)      // v11: the song as djay shows it
-        let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(ZStack { Look.panelGradient; Look.glow })), songAndLanes, headH: 64)
+        let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(SkinPanelBack())), songAndLanes, headH: 64)
         bottomHB = bottom
         let editors = BenchSplit(key: "editors", vertical: true, min0: 260, min1: 260, def: 0.5,
                                  hosted(SidePanel(b: b, s: b.orig, clock: b.clock)), hosted(SidePanel(b: b, s: b.clone, clock: b.clock)))
@@ -987,7 +990,7 @@ final class BenchLayout {
         let deskPane = hosted(DeskView(model: b.desk ?? DeskModel()))
         let tb = TabBox(rows, deskPane, hosted(SongDataPanel(b: b)))      // v12: the third pane is the SONG DATA tab
         tabs = tb
-        let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(ZStack { Look.panelGradient; Look.glow })), tb, headH: 62)
+        let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(SkinPanelBack())), tb, headH: 62)
         mainHB = main
         let col = LogColumn(b: b)
         b.logView = col

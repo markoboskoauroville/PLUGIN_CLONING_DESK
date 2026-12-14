@@ -35,15 +35,35 @@ enum Look {
     static var bad: Color { sk.clip }
     static var onAccent: Color { Warm.hex(0x14080c) }
     static var nsBg: NSColor { NSColor(sk.bgBottom) }
+    /// the soft honeycomb's hairline tone (kits/honeycomb): a light tone of the skin's background
+    static var honeyNS: NSColor { NSColor(sk.honeycombTint) }
     static var panelGradient: LinearGradient { sk.bg }
     static var glow: RadialGradient {
         RadialGradient(colors: [sk.glowColor.opacity(min(0.22, sk.glowOpacity * 0.9)), .clear], center: .bottom, startRadius: 0, endRadius: 420)
     }
-    static func condensed(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { sk.label(size) }
+    /// titles: normal width, medium or semibold, tight (Marko, 14.12.2026: "proportional, a little bit more chubby letters")
+    static func condensed(_ size: CGFloat, _ weight: Font.Weight = .semibold) -> Font { .system(size: size * 0.8, weight: weight) }
     /// the Lessons window in the same skin
     static func lessonsTheme() -> LessonsTheme {
         LessonsTheme(bg: bg, panel: panel, line: line, text: text, dim: muted, accent: accent, done: ok, warn: amber,
-                     raised: raised, onAccent: onAccent, link: accentLight)
+                     raised: raised, onAccent: onAccent, link: accentLight, honey: sk.honeycombTint)
+    }
+}
+
+/// a bar's background: the skin's gradient, its glow and the soft honeycomb (Marko, 14.12.2026: "Everywhere, beehives.");
+/// a view of its own so a skin switch redraws it (a modifier's colours would stay those of the first skin)
+struct SkinPanelBack: View {
+    @ObservedObject var store = SkinStore.shared
+    var body: some View {
+        ZStack { Look.panelGradient; Look.glow; Honeycomb(tint: store.skin.honeycombTint, strength: 0.05) }
+    }
+}
+
+/// a page's background: the skin's page colour and the soft honeycomb
+struct SkinPage: View {
+    @ObservedObject var store = SkinStore.shared
+    var body: some View {
+        ZStack { Look.bg; Honeycomb(tint: store.skin.honeycombTint, strength: 0.05) }
     }
 }
 

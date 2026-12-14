@@ -230,7 +230,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     func skinChanged() {
         window?.backgroundColor = Look.nsBg
         if let lv = logView {
-            lv.tv.backgroundColor = Look.nsBg; lv.scroll.backgroundColor = Look.nsBg
+            lv.tv.backgroundColor = Look.nsBg; lv.scroll.backgroundColor = Look.nsBg; lv.honey.tint = Look.honeyNS
             lv.fill(log)
         }
         func redraw(_ v: NSView) { v.needsDisplay = true; v.subviews.forEach(redraw) }

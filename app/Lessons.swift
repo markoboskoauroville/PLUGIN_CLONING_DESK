@@ -5,6 +5,8 @@
 // make one window. [...] maximum one page. [...] summarize concepts from the books, not the actual page from the book [...]
 // then use Speechify API to read me this. That's how I learn, a page by page, summary by summary."
 //
+// NEEDS kits/honeycomb/Honeycomb.swift in the app too (the soft honeycomb behind the page, Marko 14.12.2026).
+//
 // The cards are NEVER bundled into the app (they come from copyrighted books): the window reads them at runtime from the local
 // private clone SOURCE_OF_TRUTH_BOOKS_PRIVATE (default ~/Developer/SOURCE_OF_TRUTH_BOOKS_PRIVATE, changeable in the window),
 // music/lessons/INDEX.json [{app, order, title, path}] and music/lessons/<app-id>/NNN-<slug>.md (front matter: title, app,
@@ -76,8 +78,9 @@ enum Plates {
     static let panelGradient = LinearGradient(colors: [Warm.hex(0x1f2123), Warm.hex(0x0f1014)], startPoint: .top, endPoint: .bottom)
     /// the soft pink-red glow at a panel's lower edge (put it in .background after the gradient)
     static let glow = RadialGradient(colors: [Warm.hex(0xf73c69, 0.16), Warm.hex(0xf73c69, 0)], center: .bottom, startRadius: 0, endRadius: 420)
-    /// tall condensed capitals for titles, section names and values
-    static func condensed(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { .system(size: size, weight: weight).width(.condensed) }
+    /// titles and section names: normal width, medium or semibold, no wide tracking (Marko, 14.12.2026: "I don't like these tall
+    /// letters. Please make proportional, a little bit more chubby letters."); the name stays for the call sites
+    static func condensed(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { .system(size: size, weight: weight) }
 }
 
 // ------------------------------------------------------------------ the look: each app passes its own house colours
@@ -93,13 +96,17 @@ struct LessonsTheme {
     var raised = Warm.raised
     var onAccent = Warm.onAccent
     var link = Warm.amber
+    /// the soft honeycomb's hairline tone behind the page (kits/honeycomb, modules/honeycomb-background.md): a light tone of
+    /// the background's hue, never the accent
+    var honey = Warm.ink
 
     /// the house warm palette (warm-palette.md): every app that is not an audio app
     static let warm = LessonsTheme()
     /// the audio look (audio-design-language.md, ROLE MODEL Lustrous Plates Surround): every audio app
     static let audio = LessonsTheme(bg: Plates.bg, panel: Plates.panel, line: Plates.line, text: Plates.text,
                                     dim: Plates.muted, accent: Plates.accent, done: Plates.ok, warn: Plates.amber,
-                                    raised: Plates.raised, onAccent: Plates.onAccent, link: Plates.accentLight)
+                                    raised: Plates.raised, onAccent: Plates.onAccent, link: Plates.accentLight,
+                                    honey: Plates.text)
     var nsBg: NSColor { NSColor(self.bg) }
 }
 
@@ -613,7 +620,7 @@ struct LessonsView: View {
                 footer
             }
         }
-        .background(theme.bg)
+        .background(ZStack { theme.bg; Honeycomb(tint: theme.honey, strength: 0.05) })   // Marko, 14.12.2026: "Everywhere, beehives."
         .foregroundColor(theme.text)
         .tint(theme.accent)
     }
@@ -631,7 +638,7 @@ struct LessonsView: View {
                 .buttonStyle(.plain).focusable(false).fixedSize()
                 .help(showList ? "back to the page" : "the list of lessons")
             }
-            Text("L E S S O N S").font(.system(size: 18, weight: .light).width(.condensed)).tracking(3).fixedSize()   // wide-spaced capitals (audio-design-language.md)
+            Text("LESSONS").font(.system(size: 18, weight: .semibold)).tracking(0.5).fixedSize()   // proportional, tight (Marko 14.12.2026, audio-design-language.md "Titles")
             Text(Lessons.appName).font(.system(size: 13, weight: .semibold)).foregroundColor(theme.dim)
                 .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
             Spacer(minLength: 4)
@@ -675,7 +682,7 @@ struct LessonsView: View {
             VStack(alignment: .leading, spacing: 14) {
                 if let c = store.current {
                     Text("Lesson \(store.index + 1) of \(store.cards.count)").font(.system(size: 11, weight: .semibold, design: .monospaced))
-                        .tracking(1).foregroundColor(theme.accent)
+                        .tracking(0.5).foregroundColor(theme.accent)
                     Text(c.title).font(.system(size: narrow ? 22 : 26, weight: .bold)).fixedSize(horizontal: false, vertical: true)
                     if !c.books.isEmpty {
                         HStack(alignment: .top, spacing: 6) {
