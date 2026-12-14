@@ -407,11 +407,11 @@ struct TransportBar: View {
                 }
                 BenchButton(label: "ZOOM OUT") { b.viewStart = 0; b.viewEnd = max(1, b.duration) }
             }
-            Text("click a lane to seek, drag to select a region").font(ui(11)).foregroundColor(C.dim).fixedSize()
             SongDataSlot(p: b.panels, b: b)                      // v11: SONG DATA, after the zoom controls
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
         .reportsBarHeight(slot, b)
+        .help("click a lane to seek, drag to select a region")
     }
 }
 

@@ -298,7 +298,8 @@ struct SongDataStrip: View {
                         enabled: b.song != nil) { open.toggle() }
                 .popover(isPresented: $open, arrowEdge: .top) { SongDataPanel(b: b).frame(width: 640, height: 620) }
             Text(b.song?.strip ?? "no song data yet (pcdesk bench analysis refresh)").font(mono(12, .semibold))
-                .foregroundColor(b.song == nil ? C.dim : C.text).lineLimit(1).fixedSize()
+                .foregroundColor(b.song == nil ? C.dim : C.text).lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: 300, alignment: .leading)          // v18: shortened in the wrapping transport (the ▾ panel has it all)
         }
     }
 }

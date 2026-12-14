@@ -172,10 +172,24 @@ extension View {
 struct MonitorRow: View {
     @ObservedObject var mo = Monitor.shared
     @ObservedObject var b: BenchController
+    /// v18: in a narrow log column the row drops the device name, then the dB and the meter: MUTE and ⤢ are never cut off
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            row(device: true, numbers: true)
+            row(device: false, numbers: true)
+            row(device: false, numbers: false)
+        }
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background(Warm.surface)
+        .help("MONITOR, for your ears only: after MASTER, never in what is measured; the Mac's volume is never touched. ⤢ = the full AAM strip.")
+    }
+
+    func row(device: Bool, numbers: Bool) -> some View {
         HStack(spacing: 8) {
             Image(systemName: mo.mute ? "speaker.slash.fill" : "headphones").font(.system(size: 14))
                 .foregroundStyle(mo.mute ? AAMK.dim : AAMK.tint).frame(width: 18)
+            if device {
             Menu {
                 Button { b.act(["cmd": "monitor", "do": "device", "value": "default"], .marko) } label: { Text("Default (the Mac's output)") }
                 Divider()
@@ -189,12 +203,15 @@ struct MonitorRow: View {
                     .foregroundStyle(mo.fallback ? C.amber : C.text)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 110)
+            }
             Slider(value: Binding(get: { Double(mo.db) }, set: { mo.set(db: Float($0)) }), in: -60...6)
                 .frame(minWidth: 60).controlSize(.small)
                 .onTapGesture(count: 2) { mo.set(db: -12) }
+            if numbers {
             Text(mo.mute ? "muted" : String(format: "%+.1f dB", mo.db)).font(.system(size: 11, weight: .medium).monospacedDigit())
                 .frame(width: 58, alignment: .trailing)
             MonitorBars(lv: mo.levels).frame(width: 46, height: 12)
+            }
             Button { b.act(["cmd": "monitor", "do": "mute", "value": mo.mute ? "off" : "on"], .marko) } label: {
                 Text("MUTE").font(.system(size: 10, weight: .bold))
                     .frame(width: 44, height: 22)
@@ -203,12 +220,7 @@ struct MonitorRow: View {
             }.buttonStyle(.plain)
             ExpandButton(p: b.panels, name: "MONITOR")
         }
-        .padding(.horizontal, 10)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Warm.surface)
-        .help("MONITOR, for your ears only: after MASTER, never in what is measured; the Mac's volume is never touched. ⤢ = the full AAM strip.")
     }
-
 }
 
 struct MonitorBars: View {
