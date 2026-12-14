@@ -5,23 +5,27 @@
 import SwiftUI
 
 enum C {
-    static let bg = Color(red: 0.06, green: 0.065, blue: 0.075)
-    static let panel = Color(red: 0.09, green: 0.10, blue: 0.115)
-    static let line = Color.white.opacity(0.12)
-    static let text = Color.white.opacity(0.90)
-    static let dim = Color.white.opacity(0.48)
-    static let accent = Color(red: 0.25, green: 0.72, blue: 1.0)
-    static let green = Color(red: 0.35, green: 0.85, blue: 0.45)
-    static let amber = Color(red: 0.98, green: 0.74, blue: 0.25)
-    static let red = Color(red: 0.95, green: 0.35, blue: 0.35)
+    // v18 (Marko, 14.12.2026: "make everything in orange color, not blue. I want warm palettes to relax my eyes"): the house
+    // palette Warm (Lessons.swift, from the kit; MANTRA_MANIFEST modules/warm-palette.md), the page pure black
+    static let bg = Warm.bg
+    static let panel = Warm.surface
+    static let line = Warm.line
+    static let text = Warm.ink
+    static let dim = Warm.muted
+    static let accent = Warm.orange
+    static let green = Warm.ok
+    static let amber = Warm.amber
+    static let red = Warm.bad
+    static let raised = Warm.raised
+    static let onAccent = Warm.onAccent
     static func named(_ s: String) -> Color {
         switch s {
-        case "gray": return Color.white.opacity(0.55)
-        case "orange": return Color(red: 1.0, green: 0.62, blue: 0.20)
-        case "cyan": return accent
+        case "gray": return dim
+        case "orange": return accent
+        case "cyan": return Warm.gold
         case "red": return red
         case "green": return green
-        case "purple": return Color(red: 0.72, green: 0.52, blue: 1.0)
+        case "purple": return Warm.rose
         default: return amber
         }
     }
@@ -103,14 +107,16 @@ struct DeskView: View {
             Hairline()
             TimelineView(.periodic(from: Date(), by: 1.0)) { ctx in statusBlock(ctx.date) }
             Hairline()
-            HStack(spacing: 0) {
-                BatteryList(model: model).frame(width: 340)
-                Rectangle().fill(C.line).frame(width: 1)
-                ChartsPane(model: model)
-                Rectangle().fill(C.line).frame(width: 1)
-                ParamsPane(model: model).frame(width: 300)
+            GeometryReader { g in                       // v18: the side panes give way in a narrow window, the charts keep a third
+                HStack(spacing: 0) {
+                    BatteryList(model: model).frame(width: min(340, max(220, g.size.width * 0.27)))
+                    Rectangle().fill(C.line).frame(width: 1)
+                    ChartsPane(model: model)
+                    Rectangle().fill(C.line).frame(width: 1)
+                    ParamsPane(model: model).frame(width: min(300, max(200, g.size.width * 0.24)))
+                }
             }
-            Text("© 2026 Mantra Production").font(.caption).foregroundStyle(.secondary)
+            Text("© 2026 Mantra Production").font(.caption).foregroundStyle(C.dim)
                 .frame(maxWidth: .infinity).multilineTextAlignment(.center).padding(.vertical, 6)
         }
         .background(C.bg)
@@ -123,22 +129,23 @@ struct DeskView: View {
             Color.clear.frame(width: 70)              // the window's own buttons sit here
             Text("PLUGIN CLONING DESK").font(ui(13, .bold)).tracking(1.2)
             Circle().fill(model.online ? C.green : C.red).frame(width: 7, height: 7)
-            Text(model.status).font(ui(11)).foregroundColor(C.dim)
-            Text(model.hostLine).font(ui(11)).foregroundColor(C.dim)
+            Text(model.status).font(ui(11)).foregroundColor(C.dim).lineLimit(1).layoutPriority(-1)
+            Text(model.hostLine).font(ui(11)).foregroundColor(C.dim).lineLimit(1).layoutPriority(-2)
             Button(action: { BenchController.shared.act(["cmd": "tab", "name": "bench"], .marko) }) {
-                Text("BACK TO THE BENCH  ·  A | B").font(ui(13, .heavy)).foregroundColor(.black)
+                Text("BACK TO THE BENCH  ·  A | B").font(ui(13, .heavy)).foregroundColor(C.onAccent)
                     .padding(.horizontal, 14).padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: 5).fill(C.accent))
+                    .fixedSize()
             }.buttonStyle(.plain)
-            Spacer()
-            Text("black box only: signals in, signals out").font(ui(10)).foregroundColor(C.dim)
+            Spacer(minLength: 4)
+            Text("black box only: signals in, signals out").font(ui(10)).foregroundColor(C.dim).lineLimit(1).layoutPriority(-3)
             Text("v\(VERSION)").font(ui(11, .semibold)).foregroundColor(C.dim)
         }
         .padding(.horizontal, 12).frame(height: 30)
     }
 
     var steps: some View {
-        HStack(spacing: 26) {
+        FlowRows(hSpacing: 26, vSpacing: 6) {             // v18: the three steps wrap in a narrow window
             StepButton(number: "①", word: model.pluginName.isEmpty ? "PUT A PLUGIN ON THE DESK" : "PLUGIN", enabled: !model.running) { picking = true }
             if !model.pluginName.isEmpty {
                 VStack(alignment: .leading, spacing: 1) {
@@ -168,9 +175,9 @@ struct DeskView: View {
             } else {
                 StepButton(number: "③", word: "RUN", enabled: !model.pluginName.isEmpty && !model.batteryName.isEmpty && model.online) { model.runBattery() }
             }
-            Spacer()
         }
-        .padding(.horizontal, 14).frame(height: 50)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 50)
     }
 
     func statusBlock(_ now: Date) -> some View {

@@ -173,11 +173,11 @@ final class SongData {
     }
 }
 
-/// djay-like band colours (low deep blue, mid amber, high near-white), by eye
+/// the 3-band colours (v18 warm: low rose, mid orange, high warm off-white; djay draws the low band blue)
 enum WaveC {
-    static let low = Color(red: 0.13, green: 0.42, blue: 1.0)
-    static let mid = Color(red: 1.0, green: 0.60, blue: 0.16)
-    static let high = Color(red: 0.92, green: 0.95, blue: 1.0)
+    static let low = Warm.rose
+    static let mid = Warm.orange
+    static let high = Warm.ink
 }
 
 /// three centred bars, the lows widest, the highs on top (the 3-band look)
@@ -247,7 +247,7 @@ struct SongView: View {
             if x1 - x0 > 26 {
                 var c2 = ctx; c2.clip(to: Path(r))
                 let t = x1 - x0 > 90 ? "\(i + 1) \(sc.label)" : sc.label
-                c2.draw(Text(t).font(ui(10, .bold)).foregroundColor(.black), at: CGPoint(x: x0 + 3, y: 1 + secH / 2), anchor: .leading)
+                c2.draw(Text(t).font(ui(10, .bold)).foregroundColor(C.onAccent), at: CGPoint(x: x0 + 3, y: 1 + secH / 2), anchor: .leading)
             }
         }
         let top = secH + 3, wh = h - top

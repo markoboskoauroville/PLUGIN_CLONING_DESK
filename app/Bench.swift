@@ -250,6 +250,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             w.titlebarAppearsTransparent = true
             w.isReleasedWhenClosed = false
             w.contentMinSize = NSSize(width: 960, height: 600)
+            w.backgroundColor = Warm.nsBg                             // v18: pure black behind everything (warm-palette.md)
             let lay = BenchLayout(b: self)
             layout = lay
             w.contentView = lay.outer

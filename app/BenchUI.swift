@@ -7,10 +7,10 @@ import SwiftUI
 import Combine
 
 enum BC {
-    static let a = Color(red: 0.25, green: 0.78, blue: 1.0)       // ORIGINAL, side A
-    static let b = Color(red: 0.72, green: 0.52, blue: 1.0)       // CLONE, side B
-    static let flash = Color(red: 1.0, green: 0.55, blue: 0.10)
-    static let play = Color(red: 0.30, green: 0.90, blue: 0.45)
+    static let a = Warm.orange                                    // ORIGINAL, side A, VOX (v18: warm, was blue)
+    static let b = Warm.rose                                      // CLONE, side B, GUITAR (v18: rose, was violet)
+    static let flash = Warm.amber                                 // what Fable touches: a light-orange ring
+    static let play = Warm.amber
     static func side(_ k: String) -> Color { k == "orig" ? a : b }
 }
 
@@ -29,9 +29,10 @@ struct BenchButton: View {
         Button(action: action) {
             Text(label)
                 .font(ui(big ? 20 : 13, .bold))
-                .foregroundColor(on ? Color.black : (enabled ? C.text : C.dim))
+                .foregroundColor(on ? C.onAccent : (enabled ? C.text : C.dim))
+                .lineLimit(1).fixedSize()                          // a label never breaks ("LISTE / N" in v17)
                 .padding(.horizontal, big ? 26 : 12).padding(.vertical, big ? 12 : 6)
-                .background(RoundedRectangle(cornerRadius: 6).fill(on ? color : Color.white.opacity(0.07)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(on ? color : C.raised))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(flashing ? BC.flash : (on ? color : C.line), lineWidth: flashing ? 4 : 1))
                 .contentShape(Rectangle())
         }
@@ -41,70 +42,140 @@ struct BenchButton: View {
     }
 }
 
+// ---------------------------------------------------------------- v18: bars that wrap, never cut off
+// Marko, 14.12.2026: "Please fix the narrow window of all these application tutorials." Until v17 the control bar and the
+// transport scrolled sideways with no scroll bar, so LESSONS, RESET LAYOUT and ZOOM OUT were cut off in a narrow bench.
+// Now each bar is a row of groups that wraps onto a second (third ...) row; the bar reports its height and the layout
+// gives it that much room (BenchLayout.barHeight). Every control is visible at every width down to the minimum.
+
+/// groups side by side, wrapping onto the next row when the width runs out; each row's items centred vertically
+struct FlowRows: Layout {
+    var hSpacing: CGFloat = 16
+    var vSpacing: CGFloat = 8
+
+    private func rows(_ subviews: Subviews, _ width: CGFloat) -> [[(Int, CGSize)]] {
+        var out: [[(Int, CGSize)]] = [[]]
+        var x: CGFloat = 0
+        for (i, v) in subviews.enumerated() {
+            let sz = v.sizeThatFits(.unspecified)
+            if x > 0 && x + hSpacing + sz.width > width { out.append([]); x = 0 }
+            x += (x > 0 ? hSpacing : 0) + sz.width
+            out[out.count - 1].append((i, sz))
+        }
+        return out
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? .infinity
+        let rs = rows(subviews, width)
+        let h = rs.reduce(CGFloat(0)) { $0 + ($1.map { $0.1.height }.max() ?? 0) } + vSpacing * CGFloat(max(0, rs.count - 1))
+        let w = rs.map { r in r.reduce(CGFloat(0)) { $0 + $1.1.width } + hSpacing * CGFloat(max(0, r.count - 1)) }.max() ?? 0
+        return CGSize(width: width.isFinite ? width : w, height: h)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for r in rows(subviews, bounds.width) {
+            let rh = r.map { $0.1.height }.max() ?? 0
+            var x = bounds.minX
+            for (i, sz) in r {
+                subviews[i].place(at: CGPoint(x: x, y: y + (rh - sz.height) / 2), proposal: ProposedViewSize(sz))
+                x += sz.width + hSpacing
+            }
+            y += rh + vSpacing
+        }
+    }
+}
+
+struct BarHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+extension View {
+    /// the bar's own height (its rows plus padding) goes to the layout, which gives the bar exactly that room
+    func reportsBarHeight(_ slot: String, _ b: BenchController) -> some View {
+        self.fixedSize(horizontal: false, vertical: true)
+            .background(GeometryReader { g in Color.clear.preference(key: BarHeightKey.self, value: g.size.height) })
+            .onPreferenceChange(BarHeightKey.self) { h in
+                DispatchQueue.main.async { b.layout?.barHeight(slot, h) }
+            }
+    }
+}
+
 // ---------------------------------------------------------------- A/B, match, link, master, stems
 struct ControlBar: View {
     @ObservedObject var b: BenchController
     @ObservedObject var clock: BenchClock
+    var slot = "bar"                                   // "bar" (GRID, over the left side) or "bar.tabs" (TABS, full width)
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) { bar }.frame(height: 62)
-    }
-
-    var bar: some View {
-        HStack(spacing: 10) {
-            Color.clear.frame(width: 62)
-            PanelToggles(p: b.panels)                            // v11: show / hide each panel (Resolve's top-left boxes)
-            BenchButton(label: "A | B  BENCH", on: b.tab == "bench", color: C.accent, flashing: b.flash.contains("tab")) {
-                b.act(["cmd": "tab", "name": "bench"], .marko)
+        FlowRows(hSpacing: 18, vSpacing: 8) {
+            HStack(spacing: 10) {
+                Color.clear.frame(width: 62, height: 1)               // the window's own buttons sit here
+                PanelToggles(p: b.panels)                            // v11: show / hide each panel (Resolve's top-left boxes)
             }
-            BenchButton(label: "DESK: plugin · battery · run · plots", on: b.tab == "desk", color: C.accent, flashing: b.flash.contains("tab")) {
-                b.act(["cmd": "tab", "name": "desk"], .marko)
-            }
-            Rectangle().fill(C.line).frame(width: 1, height: 36)
-            SongChip(b: b)
-            BenchButton(label: b.anBusy ? "DJAY …" : "DJAY ANALYSE", on: b.anBusy, color: C.amber, flashing: b.flash.contains("analysis"),
-                        enabled: !b.anBusy) {
-                b.act(["cmd": "analysis", "do": "refresh"], .marko)
-            }
-            BenchButton(label: "GRID", on: b.showGrid, color: C.accent, flashing: b.flash.contains("grid"), enabled: !b.beats.isEmpty) {
-                b.act(["cmd": "grid"], .marko)
-            }
-            Rectangle().fill(C.line).frame(width: 1, height: 36)
-            Text("LISTEN").font(ui(12, .bold)).foregroundColor(C.dim)
-            BenchButton(label: "A · ORIGINAL", on: b.listening == "orig", color: BC.a, flashing: b.flash.contains("listen.orig")) {
-                b.act(["cmd": "listen", "side": "orig"], .marko)
-            }
-            BenchButton(label: "B · CLONE", on: b.listening == "clone", color: BC.b, flashing: b.flash.contains("listen.clone")) {
-                b.act(["cmd": "listen", "side": "clone"], .marko)
-            }
-            Rectangle().fill(C.line).frame(width: 1, height: 36)
-            BenchButton(label: "LEVEL MATCH", on: b.match, color: C.amber, flashing: b.flash.contains("match")) { b.act(["cmd": "match"], .marko) }
-            Text(b.match ? "clone trim \(String(format: "%+.1f", b.clone.trimDb)) dB" : "A \(dbText(clock.rmsO))  ·  B \(dbText(clock.rmsC))")
-                .font(mono(12)).foregroundColor(C.dim).frame(width: 170, alignment: .leading)
-            BenchButton(label: "LINK A → B", on: b.link, color: C.green, flashing: b.flash.contains("link")) { b.act(["cmd": "link"], .marko) }
-            Rectangle().fill(C.line).frame(width: 1, height: 36)
-            ForEach(["vox", "guitar"], id: \.self) { st in
-                Text(st.uppercased()).font(ui(12, .bold))
-                BenchButton(label: "S", on: b.solo == st, color: C.amber, flashing: b.flash.contains("solo.\(st)")) {
-                    b.act(["cmd": "solo", "stem": st, "toggle": true], .marko)
+            HStack(spacing: 10) {
+                BenchButton(label: "A | B  BENCH", on: b.tab == "bench", color: C.accent, flashing: b.flash.contains("tab")) {
+                    b.act(["cmd": "tab", "name": "bench"], .marko)
                 }
-                BenchButton(label: "M", on: st == "vox" ? b.muteV : b.muteG, color: C.red, flashing: b.flash.contains("mute.\(st)")) {
-                    b.act(["cmd": "mute", "stem": st], .marko)
+                BenchButton(label: "DESK: plugin · battery · run · plots", on: b.tab == "desk", color: C.accent, flashing: b.flash.contains("tab")) {
+                    b.act(["cmd": "tab", "name": "desk"], .marko)
                 }
             }
-            Rectangle().fill(C.line).frame(width: 1, height: 36)
-            BenchButton(label: "RESCAN", flashing: b.flash.contains("rescan")) { b.act(["cmd": "rescan"], .marko) }
-            Text("MASTER").font(ui(12, .bold)).foregroundColor(b.flash.contains("master") ? BC.flash : C.dim)
-            Slider(value: Binding(get: { b.masterDb }, set: { v in b.act(["cmd": "master_db", "db": v], .marko, quiet: true) }),
-                   in: -60...0, onEditingChanged: { editing in
-                       if !editing { b.addLog(.marko, String(format: "MASTER %.1f dB", b.masterDb)) }
-                   })
-                .frame(width: 160)
-            Text(String(format: "%.1f dB", b.masterDb)).font(mono(13, .semibold)).frame(width: 70, alignment: .trailing)
-            BenchButton(label: "LESSONS", flashing: b.flash.contains("lessons")) { b.act(["cmd": "lessons"], .marko) }
-            BenchButton(label: "RESET LAYOUT") { b.resetLayout(); b.addLog(.marko, "RESET LAYOUT") }
-            Text("v\(VERSION)").font(ui(11, .semibold)).foregroundColor(C.dim)
+            HStack(spacing: 10) {
+                SongChip(b: b).fixedSize()
+                BenchButton(label: b.anBusy ? "DJAY …" : "DJAY ANALYSE", on: b.anBusy, color: C.amber, flashing: b.flash.contains("analysis"),
+                            enabled: !b.anBusy) {
+                    b.act(["cmd": "analysis", "do": "refresh"], .marko)
+                }
+                BenchButton(label: "GRID", on: b.showGrid, color: C.accent, flashing: b.flash.contains("grid"), enabled: !b.beats.isEmpty) {
+                    b.act(["cmd": "grid"], .marko)
+                }
+            }
+            HStack(spacing: 10) {
+                Text("LISTEN").font(mono(11, .bold)).tracking(1).foregroundColor(C.dim)
+                BenchButton(label: "A · ORIGINAL", on: b.listening == "orig", color: BC.a, flashing: b.flash.contains("listen.orig")) {
+                    b.act(["cmd": "listen", "side": "orig"], .marko)
+                }
+                BenchButton(label: "B · CLONE", on: b.listening == "clone", color: BC.b, flashing: b.flash.contains("listen.clone")) {
+                    b.act(["cmd": "listen", "side": "clone"], .marko)
+                }
+            }
+            HStack(spacing: 10) {
+                BenchButton(label: "LEVEL MATCH", on: b.match, color: C.amber, flashing: b.flash.contains("match")) { b.act(["cmd": "match"], .marko) }
+                Text(b.match ? "clone trim \(String(format: "%+.1f", b.clone.trimDb)) dB" : "A \(dbText(clock.rmsO))  ·  B \(dbText(clock.rmsC))")
+                    .font(mono(12)).foregroundColor(C.dim).frame(width: 170, alignment: .leading)
+                BenchButton(label: "LINK A → B", on: b.link, color: C.amber, flashing: b.flash.contains("link")) { b.act(["cmd": "link"], .marko) }
+            }
+            HStack(spacing: 8) {
+                ForEach(["vox", "guitar"], id: \.self) { st in
+                    Text(st.uppercased()).font(mono(11, .bold)).tracking(1).foregroundColor(st == "vox" ? BC.a : BC.b)
+                    BenchButton(label: "S", on: b.solo == st, color: C.amber, flashing: b.flash.contains("solo.\(st)")) {
+                        b.act(["cmd": "solo", "stem": st, "toggle": true], .marko)
+                    }
+                    BenchButton(label: "M", on: st == "vox" ? b.muteV : b.muteG, color: C.red, flashing: b.flash.contains("mute.\(st)")) {
+                        b.act(["cmd": "mute", "stem": st], .marko)
+                    }
+                }
+            }
+            HStack(spacing: 10) {
+                BenchButton(label: "RESCAN", flashing: b.flash.contains("rescan")) { b.act(["cmd": "rescan"], .marko) }
+                Text("MASTER").font(mono(11, .bold)).tracking(1).foregroundColor(b.flash.contains("master") ? BC.flash : C.dim)
+                Slider(value: Binding(get: { b.masterDb }, set: { v in b.act(["cmd": "master_db", "db": v], .marko, quiet: true) }),
+                       in: -60...0, onEditingChanged: { editing in
+                           if !editing { b.addLog(.marko, String(format: "MASTER %.1f dB", b.masterDb)) }
+                       })
+                    .frame(width: 160)
+                Text(String(format: "%.1f dB", b.masterDb)).font(mono(13, .semibold)).frame(width: 70, alignment: .trailing)
+            }
+            HStack(spacing: 10) {
+                BenchButton(label: "LESSONS", flashing: b.flash.contains("lessons")) { b.act(["cmd": "lessons"], .marko) }
+                BenchButton(label: "RESET LAYOUT") { b.resetLayout(); b.addLog(.marko, "RESET LAYOUT") }
+                Text("v\(VERSION)").font(mono(11, .semibold)).foregroundColor(C.dim)
+            }
         }
-        .padding(.horizontal, 14).frame(height: 62)
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .reportsBarHeight(slot, b)
     }
 }
 
@@ -138,22 +209,22 @@ struct SongChip: View {
 func sectionColor(_ label: String) -> Color {
     // djay's section types, coloured by eye like djay's screen (13.12.2026)
     switch label.lowercased() {
-    case "intro", "in": return Color(red: 0.25, green: 0.55, blue: 0.95)
-    case "verse": return Color(red: 0.30, green: 0.75, blue: 0.40)
-    case "pre-chorus", "post-chorus": return Color(red: 0.85, green: 0.55, blue: 0.60)
-    case "chorus": return Color(red: 0.90, green: 0.30, blue: 0.45)
-    case "bridge": return Color(red: 0.75, green: 0.50, blue: 0.90)
-    case "buildup": return Color(red: 0.95, green: 0.65, blue: 0.20)
-    case "drop": return Color(red: 0.95, green: 0.35, blue: 0.20)
-    case "break", "breakdown": return Color(red: 0.55, green: 0.55, blue: 0.70)
-    case "groove", "instrumental": return Color(red: 0.30, green: 0.75, blue: 0.75)
-    case "outro", "out": return Color(red: 0.25, green: 0.45, blue: 0.85)
-    case "trim": return Color(white: 0.35)
+    // v18: warm hues only (warm-palette.md), still told apart: chorus orange, verse gold, pre/post rose, intro/outro tan
+    case "intro", "in": return Warm.hex(0xc9a27a)
+    case "verse": return Warm.gold
+    case "pre-chorus", "post-chorus": return Warm.rose
+    case "chorus": return Warm.orange
+    case "bridge": return Warm.hex(0xd98a6c)
+    case "buildup": return Warm.amber
+    case "drop": return Warm.hex(0xc8643c)
+    case "break", "breakdown": return Warm.hex(0x8c7f70)
+    case "groove", "instrumental": return Warm.hex(0xb9a46a)
+    case "outro", "out": return Warm.hex(0xa88a6a)
+    case "trim": return Warm.hex(0x55483a)
     default: break
     }
-    let pal: [Color] = [Color(red: 0.30, green: 0.62, blue: 0.95), Color(red: 0.95, green: 0.55, blue: 0.25), Color(red: 0.45, green: 0.80, blue: 0.45),
-                        Color(red: 0.80, green: 0.45, blue: 0.85), Color(red: 0.95, green: 0.80, blue: 0.30), Color(red: 0.35, green: 0.80, blue: 0.80),
-                        Color(red: 0.90, green: 0.40, blue: 0.50), Color(red: 0.65, green: 0.65, blue: 0.65)]
+    let pal: [Color] = [Warm.orange, Warm.gold, Warm.rose, Warm.hex(0xd98a6c), Warm.amber, Warm.hex(0xc9a27a),
+                        Warm.hex(0xc8643c), Warm.hex(0x8c7f70)]
     let v = Int(label.unicodeScalars.first?.value ?? 65) - 65
     return pal[((v % pal.count) + pal.count) % pal.count]
 }
@@ -169,15 +240,17 @@ struct SidePanel: View {
         let col = BC.side(s.key)
         let flash = b.flash.contains("panel.\(s.key)")
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: 10) {
+            FlowRows(hSpacing: 14, vSpacing: 6) {                 // v18: the buttons wrap under the title in a narrow pane
+              HStack(alignment: .center, spacing: 10) {
                 Text("\(s.letter) · \(s.title)").font(ui(24, .heavy)).foregroundColor(col).lineLimit(1).fixedSize()
                     .maximizes(b.panels, s.key == "orig" ? "ORIGINAL" : "CLONE")
                 ExpandButton(p: b.panels, name: s.key == "orig" ? "ORIGINAL" : "CLONE")
                 if listening {
-                    Text("LISTENING").font(ui(13, .heavy)).foregroundColor(.black).fixedSize()
+                    Text("LISTENING").font(ui(13, .heavy)).foregroundColor(C.onAccent).fixedSize()
                         .padding(.horizontal, 8).padding(.vertical, 3).background(RoundedRectangle(cornerRadius: 4).fill(col))
                 }
-                Spacer(minLength: 4)
+              }
+              HStack(alignment: .center, spacing: 10) {
                 BenchButton(label: "LISTEN", on: listening, color: col, flashing: b.flash.contains("listen.\(s.key)")) {
                     b.act(["cmd": "listen", "side": s.key], .marko)
                 }
@@ -190,7 +263,9 @@ struct SidePanel: View {
                 BenchButton(label: "DELTA", on: s.delta, color: C.amber, flashing: b.flash.contains("delta.\(s.key)"), enabled: s.loaded && s.deltaParam != nil) {
                     b.act(["cmd": "delta", "side": s.key], .marko)
                 }
+              }
             }
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 12).padding(.top, 8)
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(s.loaded ? "\(s.name)  \(s.version)" : (s.loading ? "loading …" : "not loaded")).font(ui(13, .semibold)).lineLimit(1)
@@ -304,17 +379,16 @@ final class EditorBox: NSView {
 struct TransportBar: View {
     @ObservedObject var b: BenchController
     @ObservedObject var clock: BenchClock
+    var slot = "transport"                             // v18: wraps like the control bar ("transport" / "transport.tabs")
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) { bar }.frame(height: 64)
-    }
-
-    var bar: some View {
-        HStack(spacing: 12) {
-            BenchButton(label: b.playing ? "▶  PLAYING" : "▶  PLAY", on: b.playing, color: BC.play, flashing: b.flash.contains("play"), big: true,
-                        enabled: !b.voxPath.isEmpty || !b.guitarPath.isEmpty) {
-                b.act(["cmd": "play"], .marko)
+        FlowRows(hSpacing: 14, vSpacing: 6) {
+            HStack(spacing: 12) {
+                BenchButton(label: b.playing ? "▶  PLAYING" : "▶  PLAY", on: b.playing, color: BC.play, flashing: b.flash.contains("play"), big: true,
+                            enabled: !b.voxPath.isEmpty || !b.guitarPath.isEmpty) {
+                    b.act(["cmd": "play"], .marko)
+                }
+                BenchButton(label: "■  STOP", flashing: b.flash.contains("stop"), big: true) { b.act(["cmd": "stop"], .marko) }
             }
-            BenchButton(label: "■  STOP", flashing: b.flash.contains("stop"), big: true) { b.act(["cmd": "stop"], .marko) }
             Text("\(hms(clock.pos))  /  \(hms(b.duration))").font(mono(22, .semibold)).frame(width: 250, alignment: .leading)
             if !b.downbeats.isEmpty {
                 let sec: SongSection? = b.sectionAt(clock.pos)
@@ -322,17 +396,22 @@ struct TransportBar: View {
                 let col: Color = sec != nil ? sectionColor(sec!.label) : C.dim
                 Text(line).font(mono(15, .semibold)).foregroundColor(col).frame(width: 200, alignment: .leading)
             }
-            BenchButton(label: "LOOP", on: b.loop, color: C.accent, flashing: b.flash.contains("loop")) { b.act(["cmd": "loop"], .marko) }
-            Text(b.regionStart != nil ? "region \(hms(b.regionStart!)) – \(hms(b.regionEnd ?? 0))" : "no region (drag on a lane)")
-                .font(mono(13)).foregroundColor(b.flash.contains("region") ? BC.flash : C.dim)
-            BenchButton(label: "ZOOM TO REGION", enabled: b.regionStart != nil) {
-                if let a = b.regionStart, let e = b.regionEnd, e > a { b.viewStart = a; b.viewEnd = e }
+            HStack(spacing: 12) {
+                BenchButton(label: "LOOP", on: b.loop, color: C.accent, flashing: b.flash.contains("loop")) { b.act(["cmd": "loop"], .marko) }
+                Text(b.regionStart != nil ? "region \(hms(b.regionStart!)) – \(hms(b.regionEnd ?? 0))" : "no region (drag on a lane)")
+                    .font(mono(13)).foregroundColor(b.flash.contains("region") ? BC.flash : C.dim).fixedSize()
             }
-            BenchButton(label: "ZOOM OUT") { b.viewStart = 0; b.viewEnd = max(1, b.duration) }
-            Text("click a lane to seek, drag to select a region").font(ui(11)).foregroundColor(C.dim)
+            HStack(spacing: 12) {
+                BenchButton(label: "ZOOM TO REGION", enabled: b.regionStart != nil) {
+                    if let a = b.regionStart, let e = b.regionEnd, e > a { b.viewStart = a; b.viewEnd = e }
+                }
+                BenchButton(label: "ZOOM OUT") { b.viewStart = 0; b.viewEnd = max(1, b.duration) }
+            }
+            Text("click a lane to seek, drag to select a region").font(ui(11)).foregroundColor(C.dim).fixedSize()
             SongDataSlot(p: b.panels, b: b)                      // v11: SONG DATA, after the zoom controls
         }
-        .padding(.horizontal, 14).frame(height: 64)
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .reportsBarHeight(slot, b)
     }
 }
 
@@ -467,7 +546,7 @@ struct LaneView: View {
                     if x1 - x0 > 22 {
                         let t = x1 - x0 > 110 ? "\(i + 1) \(sc.label)" : sc.label
                         var c2 = ctx; c2.clip(to: Path(r))
-                        c2.draw(Text(t).font(ui(10, .bold)).foregroundColor(.black), at: CGPoint(x: x0 + 4, y: timeH + secH / 2), anchor: .leading)
+                        c2.draw(Text(t).font(ui(10, .bold)).foregroundColor(C.onAccent), at: CGPoint(x: x0 + 4, y: timeH + secH / 2), anchor: .leading)
                     }
                 }
             }
@@ -504,7 +583,7 @@ struct LaneView: View {
         }
         let ph = x(clock.pos, w)
         if ph >= labelW && ph <= labelW + w {
-            ctx.fill(Path(CGRect(x: ph - 1, y: 0, width: 2, height: size.height)), with: .color(b.playing ? BC.play : Color.white))
+            ctx.fill(Path(CGRect(x: ph - 1, y: 0, width: 2, height: size.height)), with: .color(b.playing ? BC.play : Warm.ink))
         }
     }
 }
@@ -572,13 +651,13 @@ final class LogColumn: NSView {
     static let bold = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .bold)
 
     init(b: BenchController) {
-        let h = NSHostingView(rootView: ColumnHeader(b: b, desk: b.desk ?? DeskModel()))
+        let h = NSHostingView(rootView: ColumnHeader(b: b, desk: b.desk ?? DeskModel()).tint(Warm.orange))
         h.sizingOptions = []
         header = h
-        let mh = NSHostingView(rootView: MonitorPanel(b: b))
+        let mh = NSHostingView(rootView: MonitorPanel(b: b).tint(Warm.orange))
         mh.sizingOptions = []
         monitor = mh
-        let mr = NSHostingView(rootView: MonitorRow(b: b))
+        let mr = NSHostingView(rootView: MonitorRow(b: b).tint(Warm.orange))
         mr.sizingOptions = []
         monitorRow = mr
         let sv = NSTextView.scrollableTextView()
@@ -588,7 +667,7 @@ final class LogColumn: NSView {
         tv.isEditable = false
         tv.isSelectable = true
         tv.drawsBackground = true
-        tv.backgroundColor = NSColor(calibratedRed: 0.05, green: 0.055, blue: 0.065, alpha: 1)
+        tv.backgroundColor = Warm.ns(0x000000)
         tv.textContainerInset = NSSize(width: 6, height: 6)
         scroll.drawsBackground = true
         scroll.backgroundColor = tv.backgroundColor
@@ -637,23 +716,23 @@ final class LogColumn: NSView {
 
     static func color(_ src: String) -> NSColor {
         switch src {
-        case "FABLE": return NSColor(calibratedRed: 1.0, green: 0.58, blue: 0.18, alpha: 1)
-        case "MARKO": return NSColor(calibratedRed: 0.35, green: 0.90, blue: 0.48, alpha: 1)
-        case "DESK": return NSColor(calibratedRed: 0.98, green: 0.80, blue: 0.30, alpha: 1)
-        case "BUILD": return NSColor(calibratedRed: 0.30, green: 0.80, blue: 1.0, alpha: 1)
-        case "ERROR": return NSColor(calibratedRed: 1.0, green: 0.36, blue: 0.36, alpha: 1)
-        case "LINK": return NSColor(calibratedRed: 0.75, green: 0.55, blue: 1.0, alpha: 1)
-        case "DJAY": return NSColor(calibratedRed: 1.0, green: 0.45, blue: 0.75, alpha: 1)
-        default: return NSColor(white: 0.62, alpha: 1)
+        case "FABLE": return Warm.ns(0xe9853b)          // v18: warm sources; red only for ERROR
+        case "MARKO": return Warm.ns(0xe6c25a)
+        case "DESK": return Warm.ns(0xffb56b)
+        case "BUILD": return Warm.ns(0xc9a27a)
+        case "ERROR": return Warm.ns(0xff6f5b)
+        case "LINK": return Warm.ns(0xd98a6c)
+        case "DJAY": return Warm.ns(0xf2a0a8)
+        default: return Warm.ns(0xa5998a)
         }
     }
 
     static func attr(_ l: BenchLine) -> NSAttributedString {
         let m = NSMutableAttributedString()
-        m.append(NSAttributedString(string: l.time + "  ", attributes: [.font: font, .foregroundColor: NSColor(white: 0.5, alpha: 1)]))
+        m.append(NSAttributedString(string: l.time + "  ", attributes: [.font: font, .foregroundColor: Warm.ns(0xa5998a)]))
         m.append(NSAttributedString(string: l.src.padding(toLength: 6, withPad: " ", startingAt: 0) + " ",
                                     attributes: [.font: bold, .foregroundColor: color(l.src)]))
-        let tc: NSColor = l.src == "ERROR" ? color("ERROR") : NSColor(white: 0.92, alpha: 1)
+        let tc: NSColor = l.src == "ERROR" ? color("ERROR") : Warm.ns(0xf3ecdf)
         m.append(NSAttributedString(string: l.text + "\n", attributes: [.font: font, .foregroundColor: tc]))
         return m
     }
@@ -773,9 +852,9 @@ final class DividerHandle: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ r: NSRect) {
-        NSColor(white: 0.24, alpha: 1).setFill(); bounds.fill()
+        Warm.ns(0x1e1a16).setFill(); bounds.fill()
         guard let s = split else { return }
-        NSColor(white: 0.55, alpha: 1).setFill()
+        Warm.ns(0x55483a).setFill()
         let g = s.isVertical ? NSRect(x: bounds.midX - 0.5, y: bounds.midY - 18, width: 1, height: 36)
                              : NSRect(x: bounds.midX - 18, y: bounds.midY - 0.5, width: 36, height: 1)
         g.fill()
@@ -819,7 +898,7 @@ final class HeadBody: NSView {
 }
 
 func hosted<V: View>(_ v: V) -> NSView {
-    let h = NSHostingView(rootView: v)
+    let h = NSHostingView(rootView: v.tint(Warm.orange))        // v18: sliders and progress in the house orange, never blue
     h.sizingOptions = []
     return h
 }
@@ -841,13 +920,23 @@ final class BenchLayout {
     let splits: [BenchSplit]
     var editors: BenchSplit!, songLanes: BenchSplit!, rowsS: BenchSplit!, col: LogColumn!
     var mainHB: HeadBody!, bottomHB: HeadBody!
+    /// v18: the measured height of each wrapping bar ("bar", "transport", and their TABS twins); apply() gives them that room
+    var barH: [String: CGFloat] = [:]
+    func barHeight(_ slot: String, _ h: CGFloat) {
+        guard h > 1 else { return }
+        let r = h.rounded(.up)
+        if barH[slot] == r { return }
+        barH[slot] = r
+        if let p = panelsRef { apply(p) }
+    }
     private var sub: AnyCancellable?
 
     /// v11: the panel toggles and expand applied to the splits (Panels.visible); v12: TABS, one panel at a time
     func apply(_ p: Panels) {
         panelsRef = p
         if p.tabs {
-            outer.headH = 128; mainHB.headH = 0; bottomHB.headH = 0
+            outer.headH = barH["bar.tabs"].map { $0 + max(64, barH["transport.tabs"] ?? 64) } ?? 128
+            mainHB.headH = 0; bottomHB.headH = 0
             let t = p.tab
             root.forceB = nil; rowsS.forceB = nil
             root.show = (t == "LOG" || t == "MONITOR") ? 2 : 1
@@ -863,7 +952,7 @@ final class BenchLayout {
             outer.needsLayout = true
             return
         }
-        outer.headH = 0; mainHB.headH = 62; bottomHB.headH = 64
+        outer.headH = 0; mainHB.headH = barH["bar"] ?? 62; bottomHB.headH = max(64, barH["transport"] ?? 64)
         refreshTab()
         let v = p.visible
         let O = v.contains("ORIGINAL"), Cl = v.contains("CLONE"), S = v.contains("SONG"), T = v.contains("TIMELINE")
@@ -874,7 +963,7 @@ final class BenchLayout {
         if songLanes.show == 0 { songLanes.show = 3 }
         let top = O || Cl, bot = S || T
         rowsS.show = top ? 3 : 2
-        rowsS.forceB = (top && !bot) ? 64 : nil
+        rowsS.forceB = (top && !bot) ? bottomHB.headH : nil
         let leftOn = top || bot || !(L || M)
         // the left side always keeps its control bar (the panel boxes live there): with nothing else on it, it shrinks
         root.show = (L || M) ? 3 : 1
@@ -889,7 +978,7 @@ final class BenchLayout {
                                hosted(LaneView(b: b, clock: b.clock, idx: 0)), hosted(LaneView(b: b, clock: b.clock, idx: 1)))
         let songAndLanes = BenchSplit(key: "song", vertical: false, min0: 90, min1: 100, def: 0.34,
                                       hosted(SongView(b: b, clock: b.clock)), lanes)      // v11: the song as djay shows it
-        let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock)), songAndLanes, headH: 64)
+        let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)), songAndLanes, headH: 64)
         bottomHB = bottom
         let editors = BenchSplit(key: "editors", vertical: true, min0: 260, min1: 260, def: 0.5,
                                  hosted(SidePanel(b: b, s: b.orig, clock: b.clock)), hosted(SidePanel(b: b, s: b.clone, clock: b.clock)))
@@ -897,7 +986,7 @@ final class BenchLayout {
         let deskPane = hosted(DeskView(model: b.desk ?? DeskModel()))
         let tb = TabBox(rows, deskPane, hosted(SongDataPanel(b: b)))      // v12: the third pane is the SONG DATA tab
         tabs = tb
-        let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock)), tb, headH: 62)
+        let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)), tb, headH: 62)
         mainHB = main
         let col = LogColumn(b: b)
         b.logView = col

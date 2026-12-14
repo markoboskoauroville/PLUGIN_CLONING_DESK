@@ -15,16 +15,50 @@
 import AppKit
 import SwiftUI
 
+// ------------------------------------------------------------------ the house palette (MANTRA_MANIFEST modules/warm-palette.md)
+/// Marko, 14.12.2026: "in general, you need to make everything in orange color, not blue. I want warm palettes to relax my
+/// eyes." and "the background should be pure black, not gray ... The look of Worker is good. Sometimes a little bit of blue
+/// here, and there to emphasize some things." The values are Workers (Mantra)'s (app/Style.swift), the page pure black.
+/// Every app that copies this kit gets them: use Warm.* for its own colours too (one palette everywhere).
+enum Warm {
+    static func hex(_ v: UInt32, _ a: Double = 1) -> Color {
+        Color(.sRGB, red: Double((v >> 16) & 0xff) / 255, green: Double((v >> 8) & 0xff) / 255, blue: Double(v & 0xff) / 255, opacity: a)
+    }
+    static func ns(_ v: UInt32, _ a: CGFloat = 1) -> NSColor {
+        NSColor(srgbRed: CGFloat((v >> 16) & 0xff) / 255, green: CGFloat((v >> 8) & 0xff) / 255, blue: CGFloat(v & 0xff) / 255, alpha: a)
+    }
+    static let bg = hex(0x000000)          // the page: pure black
+    static let surface = hex(0x1e1a16)     // cards, bars, panels on the black
+    static let raised = hex(0x28221c)      // a button at rest, hover
+    static let selected = hex(0x332b23)    // the chosen segment / row
+    static let line = hex(0x3b3229)        // every hairline and border
+    static let lineHover = hex(0x55483a)
+    static let ink = hex(0xf3ecdf)         // text: warm off-white
+    static let muted = hex(0xa5998a)       // secondary text, labels
+    static let orange = hex(0xe9853b)      // PRIMARY accent: on-states, selection, focus, the main series (A, VOX)
+    static let amber = hex(0xffb56b)       // light orange: links, section labels, "running", highlights
+    static let rose = hex(0xf2a0a8)        // the soft SECOND accent (was the blue/violet pair): B, the second series (GUITAR)
+    static let gold = hex(0xe6c25a)        // a third warm hue, for data series only
+    static let ok = hex(0x8fd19e)          // green: ONLY good states
+    static let bad = hex(0xff6f5b)         // red: ONLY bad states, errors, clipping
+    static let blue = hex(0x7cc4ff)        // RARE emphasis only (a small chip, like SONNET in Workers); never an accent, never an area
+    static let onAccent = hex(0x1a0f05)    // text on an orange / amber / rose fill
+    static let nsBg = ns(0x000000)
+}
+
 // ------------------------------------------------------------------ the look: each app passes its own house colours
 struct LessonsTheme {
-    var bg = Color(red: 0.06, green: 0.065, blue: 0.075)
-    var panel = Color(red: 0.09, green: 0.10, blue: 0.115)
-    var line = Color.white.opacity(0.12)
-    var text = Color.white.opacity(0.90)
-    var dim = Color.white.opacity(0.48)
-    var accent = Color(red: 0.25, green: 0.72, blue: 1.0)
-    var done = Color(red: 0.35, green: 0.85, blue: 0.45)
-    var warn = Color(red: 0.98, green: 0.74, blue: 0.25)
+    var bg = Warm.bg
+    var panel = Warm.surface
+    var line = Warm.line
+    var text = Warm.ink
+    var dim = Warm.muted
+    var accent = Warm.orange
+    var done = Warm.ok
+    var warn = Warm.amber
+    var raised = Warm.raised
+    var onAccent = Warm.onAccent
+    var link = Warm.amber
 }
 
 // ------------------------------------------------------------------ the public face of the kit
@@ -455,7 +489,8 @@ final class LessonsWindowController: NSObject, NSWindowDelegate {
             w.titleVisibility = .hidden                    // one title only: the page draws it (one-title-only.md)
             w.titlebarAppearsTransparent = true
             w.isReleasedWhenClosed = false
-            w.minSize = NSSize(width: 760, height: 520)
+            w.minSize = NSSize(width: 480, height: 420)     // narrow works (14.12.2026): the list and the page take turns
+            w.backgroundColor = Warm.nsBg                  // pure black behind the page (warm-palette.md)
             w.contentView = NSHostingView(rootView: LessonsView(store: store, theme: Lessons.theme))
             w.delegate = self
             w.center()
@@ -492,36 +527,64 @@ final class LessonsWindowController: NSObject, NSWindowDelegate {
 struct LessonsView: View {
     @ObservedObject var store: LessonsStore
     let theme: LessonsTheme
+    @State private var showList = false             // narrow window: the list and the page take turns
+
+    /// Marko, 14.12.2026: "Please fix the narrow window of all these application tutorials." Below 760 points the list and
+    /// the page take turns (the ☰ button), the buttons shorten, nothing is ever cut off. The window goes down to 480 x 420.
+    static let wide: CGFloat = 760
 
     var body: some View {
-        VStack(spacing: 0) {
-            Color.clear.frame(height: 26)                          // the window's own buttons sit here
-            header
-            Rectangle().fill(theme.line).frame(height: 1)
-            HStack(spacing: 0) {
-                list.frame(width: 270)
-                Rectangle().fill(theme.line).frame(width: 1)
-                page
+        GeometryReader { g in
+            let narrow = g.size.width < LessonsView.wide
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 26)                          // the window's own buttons sit here
+                header(narrow)
+                Rectangle().fill(theme.line).frame(height: 1)
+                HStack(spacing: 0) {
+                    if !narrow {
+                        list.frame(width: min(270, max(200, g.size.width * 0.28)))
+                        Rectangle().fill(theme.line).frame(width: 1)
+                        page(narrow)
+                    } else if showList {
+                        list.frame(maxWidth: .infinity)
+                    } else {
+                        page(narrow)
+                    }
+                }
+                .frame(maxHeight: .infinity)
+                Rectangle().fill(theme.line).frame(height: 1)
+                controls
+                footer
             }
-            Rectangle().fill(theme.line).frame(height: 1)
-            controls
-            footer
         }
         .background(theme.bg)
         .foregroundColor(theme.text)
+        .tint(theme.accent)
     }
 
-    var header: some View {
+    func header(_ narrow: Bool) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("Lessons").font(.system(size: 22, weight: .bold))
+            if narrow {
+                Button(action: { showList.toggle() }) {
+                    Text(showList ? "Page" : "☰ List").font(.system(size: 12, weight: .bold))
+                        .foregroundColor(showList ? theme.onAccent : theme.text)
+                        .padding(.horizontal, 10).padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(showList ? theme.accent : theme.raised))
+                        .overlay(RoundedRectangle(cornerRadius: 5).stroke(showList ? theme.accent : theme.line, lineWidth: 1))
+                }
+                .buttonStyle(.plain).focusable(false).fixedSize()
+                .help(showList ? "back to the page" : "the list of lessons")
+            }
+            Text("Lessons").font(.system(size: 22, weight: .bold)).fixedSize()
             Text(Lessons.appName).font(.system(size: 13, weight: .semibold)).foregroundColor(theme.dim)
-            Spacer()
+                .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+            Spacer(minLength: 4)
             if !store.cards.isEmpty {
                 Text("\(store.read.intersection(store.cards.map { $0.id }).count) of \(store.cards.count) read")
-                    .font(.system(size: 12, weight: .semibold)).foregroundColor(theme.dim)
+                    .font(.system(size: 12, weight: .semibold)).foregroundColor(theme.dim).fixedSize()
             }
         }
-        .padding(.horizontal, 20).padding(.bottom, 10)
+        .padding(.horizontal, narrow ? 14 : 20).padding(.bottom, 10)
     }
 
     var list: some View {
@@ -534,14 +597,16 @@ struct LessonsView: View {
                             Image(systemName: isRead ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 14)).foregroundColor(isRead ? theme.done : theme.dim)
                         }.buttonStyle(.plain).focusable(false).help(isRead ? "read: click to mark it unread" : "not read yet: click to mark it read")
-                        Text("\(i + 1).").font(.system(size: 12, design: .monospaced)).foregroundColor(theme.dim).frame(width: 26, alignment: .trailing)
+                        Text("\(i + 1).").font(.system(size: 12, design: .monospaced)).foregroundColor(i == store.index ? theme.accent : theme.dim)
+                            .frame(width: 26, alignment: .trailing)
                         Text(c.title).font(.system(size: 13, weight: i == store.index ? .bold : .regular)).lineLimit(2)
                         Spacer(minLength: 0)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 7)
-                    .background(RoundedRectangle(cornerRadius: 5).fill(i == store.index ? theme.accent.opacity(0.18) : Color.clear))
+                    .background(RoundedRectangle(cornerRadius: 5).fill(i == store.index ? theme.accent.opacity(0.16) : Color.clear))
+                    .overlay(RoundedRectangle(cornerRadius: 5).stroke(i == store.index ? theme.accent.opacity(0.55) : Color.clear, lineWidth: 1))
                     .contentShape(Rectangle())
-                    .onTapGesture { store.go(i) }
+                    .onTapGesture { store.go(i); showList = false }
                 }
             }
             .padding(8)
@@ -549,12 +614,13 @@ struct LessonsView: View {
         .background(theme.panel)
     }
 
-    var page: some View {
+    func page(_ narrow: Bool) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 if let c = store.current {
-                    Text("Lesson \(store.index + 1) of \(store.cards.count)").font(.system(size: 11, weight: .semibold)).foregroundColor(theme.dim)
-                    Text(c.title).font(.system(size: 26, weight: .bold)).fixedSize(horizontal: false, vertical: true)
+                    Text("Lesson \(store.index + 1) of \(store.cards.count)").font(.system(size: 11, weight: .semibold, design: .monospaced))
+                        .tracking(1).foregroundColor(theme.accent)
+                    Text(c.title).font(.system(size: narrow ? 22 : 26, weight: .bold)).fixedSize(horizontal: false, vertical: true)
                     if !c.books.isEmpty {
                         HStack(alignment: .top, spacing: 6) {
                             Image(systemName: "book.closed").foregroundColor(theme.dim)
@@ -563,61 +629,77 @@ struct LessonsView: View {
                         }
                     }
                     if !c.concepts.isEmpty {
-                        Text(c.concepts.joined(separator: "  ·  ")).font(.system(size: 12, weight: .semibold)).foregroundColor(theme.accent)
+                        Text(c.concepts.joined(separator: "  ·  ")).font(.system(size: 12, weight: .semibold)).foregroundColor(theme.link)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Rectangle().fill(theme.line).frame(height: 1)
                     LessonBody(text: c.body, theme: theme)
                     if !c.tryLine.isEmpty {
                         HStack(alignment: .top, spacing: 10) {
-                            Image(systemName: "hand.point.right.fill").foregroundColor(theme.warn)
+                            Image(systemName: "hand.point.right.fill").foregroundColor(theme.accent)
                             Text(lessonInline(c.tryLine)).font(.system(size: 15, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                         }
                         .padding(12)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(theme.warn.opacity(0.10)))
-                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.warn.opacity(0.45)))
+                        .background(RoundedRectangle(cornerRadius: 8).fill(theme.panel))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.accent.opacity(0.55)))
                     }
                 } else {
                     Text(store.problem.isEmpty ? "Loading the lessons…" : store.problem)
                         .font(.system(size: 15)).foregroundColor(theme.dim).fixedSize(horizontal: false, vertical: true)
                     if !store.problem.isEmpty {
-                        Button("Choose the lessons folder…") { chooseRepo() }
+                        LessonButton(label: "Choose the lessons folder…", theme: theme) { chooseRepo() }
                     }
                 }
             }
             .frame(maxWidth: 720, alignment: .leading)
-            .padding(.horizontal, 32).padding(.vertical, 22)
+            .padding(.horizontal, narrow ? 16 : 32).padding(.vertical, narrow ? 16 : 22)
             .frame(maxWidth: .infinity, alignment: .center)
         }
     }
 
+    /// the buttons in full words when they fit, in short words when the window is narrow: never cut off
     var controls: some View {
-        HStack(spacing: 10) {
-            LessonButton(label: "◀  Previous", theme: theme, enabled: store.index > 0) { store.previous() }
-            LessonButton(label: "Next  ▶", theme: theme, enabled: store.index + 1 < store.cards.count || (store.current.map { !store.read.contains($0.id) } ?? false)) { store.next() }
-            Rectangle().fill(theme.line).frame(width: 1, height: 28).padding(.horizontal, 6)
+        ViewThatFits(in: .horizontal) {
+            controlRow(short: false, status: true)
+            controlRow(short: false, status: false)
+            controlRow(short: true, status: false)
+        }
+        .padding(.horizontal, 16).frame(height: 56)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.panel)
+    }
+
+    func controlRow(short: Bool, status: Bool) -> some View {
+        HStack(spacing: short ? 6 : 10) {
+            LessonButton(label: short ? "◀" : "◀  Previous", theme: theme, enabled: store.index > 0) { store.previous() }
+            LessonButton(label: short ? "▶" : "Next  ▶", theme: theme, enabled: store.index + 1 < store.cards.count || (store.current.map { !store.read.contains($0.id) } ?? false)) { store.next() }
+            Rectangle().fill(theme.line).frame(width: 1, height: 28).padding(.horizontal, short ? 2 : 6)
             if store.voiceOn {
-                LessonButton(label: store.preparing ? "Preparing…" : (store.speaking ? "Reading…" : "Read to me"), theme: theme,
+                LessonButton(label: store.preparing ? "Preparing…" : (store.speaking ? "Reading…" : (short ? "Read" : "Read to me")), theme: theme,
                         on: store.speaking, enabled: store.current != nil && !store.speaking) { store.readAloud() }
                 LessonButton(label: "Stop", theme: theme, enabled: store.speaking) { store.stop() }
             } else {
-                Text("Voice Engine is off: switch it on to listen").font(.system(size: 13, weight: .semibold)).foregroundColor(theme.warn)
+                Text(short ? "Voice Engine is off" : "Voice Engine is off: switch it on to listen").font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(theme.warn).fixedSize()
             }
-            Spacer()
-            Text(store.status).font(.system(size: 12)).foregroundColor(theme.dim).lineLimit(1)
+            if status {
+                Spacer(minLength: 12)
+                Text(store.status).font(.system(size: 12)).foregroundColor(theme.dim).lineLimit(1).fixedSize()
+            }
         }
-        .padding(.horizontal, 16).frame(height: 56)
-        .background(theme.panel)
+        .fixedSize(horizontal: true, vertical: false)
     }
 
     var footer: some View {
         HStack(spacing: 8) {
             Text("Source: \(store.repo)").font(.system(size: 10, design: .monospaced)).foregroundColor(theme.dim).lineLimit(1).truncationMode(.middle)
-            Button("Change…") { chooseRepo() }.buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundColor(theme.accent)
+                .layoutPriority(-1)
+            Button("Change…") { chooseRepo() }.buttonStyle(.plain).font(.system(size: 10, weight: .semibold)).foregroundColor(theme.link)
+                .focusable(false).fixedSize()
             Button(store.pulling ? "Updating…" : "Update") { store.pull() }.buttonStyle(.plain)
-                .font(.system(size: 10, weight: .semibold)).foregroundColor(theme.accent).disabled(store.pulling)
-            Spacer()
+                .font(.system(size: 10, weight: .semibold)).foregroundColor(theme.link).disabled(store.pulling).focusable(false).fixedSize()
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 16).frame(height: 24)
         .background(theme.bg)
@@ -687,9 +769,10 @@ struct LessonButton: View {
         Button(action: action) {
             Text(label)
                 .font(.system(size: 13, weight: .bold))
-                .foregroundColor(on ? Color.black : (enabled ? theme.text : theme.dim))
+                .foregroundColor(on ? theme.onAccent : (enabled ? theme.text : theme.dim))
+                .lineLimit(1).fixedSize()
                 .padding(.horizontal, 14).padding(.vertical, 7)
-                .background(RoundedRectangle(cornerRadius: 6).fill(on ? theme.accent : Color.white.opacity(0.07)))
+                .background(RoundedRectangle(cornerRadius: 6).fill(on ? theme.accent : theme.raised))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(on ? theme.accent : theme.line, lineWidth: 1))
                 .contentShape(Rectangle())
         }

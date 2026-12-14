@@ -97,8 +97,8 @@ struct PanelToggles: View {
                     let on = p.mode == m.lowercased()
                     Text(m).font(ui(10, .bold)).tracking(0.5)
                         .frame(width: 40, height: 20)
-                        .foregroundColor(on ? .black : C.dim)
-                        .background(on ? C.amber : Color.white.opacity(0.06))
+                        .foregroundColor(on ? C.onAccent : C.dim)
+                        .background(on ? C.amber : C.raised)
                         .contentShape(Rectangle())
                         .onTapGesture { p.setMode(m) }
                         .help(m == "GRID" ? "GRID: the panels side by side; the boxes show or hide them" : "TABS: one panel fills the window; the boxes are tabs (⌘1…⌘7)")
@@ -113,8 +113,8 @@ struct PanelToggles: View {
                 Text(Panels.short[name] ?? name)
                     .font(ui(10, .bold)).tracking(0.5)
                     .frame(minWidth: 34).padding(.horizontal, 4).frame(height: 20)
-                    .foregroundColor(on ? .black : C.dim)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(on ? (sel || p.expanded == name || p.maxed == name ? C.amber : C.accent.opacity(0.85)) : Color.white.opacity(0.06)))
+                    .foregroundColor(on ? C.onAccent : C.dim)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(on ? (sel || p.expanded == name || p.maxed == name ? C.amber : C.accent) : C.raised))
                     .overlay(RoundedRectangle(cornerRadius: 3).stroke(C.line, lineWidth: 1))
                     .contentShape(Rectangle())
                     .onTapGesture { p.toggle(name) }
@@ -131,15 +131,15 @@ struct TabsHead: View {
     @ObservedObject var p: Panels
     var body: some View {
         VStack(spacing: 0) {
-            ControlBar(b: b, clock: clock)
+            ControlBar(b: b, clock: clock, slot: "bar.tabs")
             HStack(spacing: 0) {
-                TransportBar(b: b, clock: clock)
+                TransportBar(b: b, clock: clock, slot: "transport.tabs")
                 if p.tab != "MONITOR" {
                     Rectangle().fill(C.line).frame(width: 1)
-                    MonitorRow(b: b).frame(width: 470)
+                    MonitorRow(b: b).frame(width: 470).frame(maxHeight: 64)
                 }
             }
-            .frame(height: 64)
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .background(C.bg)
     }
@@ -153,8 +153,8 @@ struct ExpandButton: View {
         let on = p.expanded == name || p.maxed == name
         Text(on ? "⤡" : "⤢").font(.system(size: 13, weight: .bold))
             .frame(width: 22, height: 20)
-            .foregroundColor(on ? .black : C.text)
-            .background(RoundedRectangle(cornerRadius: 3).fill(on ? C.amber : Color.white.opacity(0.08)))
+            .foregroundColor(on ? C.onAccent : C.text)
+            .background(RoundedRectangle(cornerRadius: 3).fill(on ? C.amber : C.raised))
             .contentShape(Rectangle())
             .onTapGesture { p.expand(name) }
             .help(on ? "back to the normal layout" : "stretch \(name) over its column (again = back)")
@@ -186,7 +186,7 @@ struct MonitorRow: View {
                 }
             } label: {
                 Text(mo.playingOn.isEmpty ? "Default" : mo.playingOn).font(.system(size: 11, weight: .medium)).lineLimit(1)
-                    .foregroundStyle(mo.fallback ? Color.orange : Color.white)
+                    .foregroundStyle(mo.fallback ? C.amber : C.text)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 110)
             Slider(value: Binding(get: { Double(mo.db) }, set: { mo.set(db: Float($0)) }), in: -60...6)
@@ -198,14 +198,14 @@ struct MonitorRow: View {
             Button { b.act(["cmd": "monitor", "do": "mute", "value": mo.mute ? "off" : "on"], .marko) } label: {
                 Text("MUTE").font(.system(size: 10, weight: .bold))
                     .frame(width: 44, height: 22)
-                    .background(mo.mute ? AAMK.tint.opacity(0.9) : Color(white: 0.25), in: RoundedRectangle(cornerRadius: 3))
-                    .foregroundStyle(mo.mute ? Color.black : Color.white)
+                    .background(mo.mute ? AAMK.tint.opacity(0.9) : C.raised, in: RoundedRectangle(cornerRadius: 3))
+                    .foregroundStyle(mo.mute ? C.onAccent : C.text)
             }.buttonStyle(.plain)
             ExpandButton(p: b.panels, name: "MONITOR")
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 0.10, green: 0.105, blue: 0.115))
+        .background(Warm.surface)
         .help("MONITOR, for your ears only: after MASTER, never in what is measured; the Mac's volume is never touched. ⤢ = the full AAM strip.")
     }
 
@@ -218,8 +218,8 @@ struct MonitorBars: View {
         GeometryReader { g in
             let x = CGFloat(max(0, min(1, v)))          // AAM levels: 0...1 over -60...0 dB
             ZStack(alignment: .leading) {
-                Rectangle().fill(Color.white.opacity(0.08))
-                Rectangle().fill(x > 0.95 ? Color.red : (x > 0.8 ? Color.yellow : Color.green)).frame(width: g.size.width * x)
+                Rectangle().fill(C.raised)
+                Rectangle().fill(x > 0.95 ? Warm.bad : (x > 0.8 ? Warm.amber : Warm.ok)).frame(width: g.size.width * x)
             }
         }
     }
