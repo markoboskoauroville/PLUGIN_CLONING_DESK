@@ -8,7 +8,7 @@ import AppKit
 import SwiftUI
 import AVFoundation
 
-let VERSION = 13
+let VERSION = 14
 let APP_NAME = "Plugin Cloning Desk (Mantra)"
 
 @main

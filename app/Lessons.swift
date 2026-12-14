@@ -166,6 +166,9 @@ final class LessonsStore: ObservableObject {
     @Published var repo: String
 
     private var proc: Process?
+    private var readingId = ""
+    private var sawPlaying = false             // the engine said "on" at least once for this reading
+    private var handedAt = Date()              // when langsay handed the clips to the engine
     private var speakToken = 0
     private var timer: Timer?
 
@@ -346,7 +349,8 @@ final class LessonsStore: ObservableObject {
                     self.status = "The voice did not answer (langsay exit \(pr.terminationStatus))."
                 } else {
                     self.status = "Reading “\(c.title)”."
-                    self.read.insert(c.id); self.saveRead()
+                    self.readingId = c.id                         // ticked when the reading reaches its end (tick), not on Stop
+                    self.sawPlaying = false; self.handedAt = Date()
                 }
             }
         }
@@ -357,6 +361,7 @@ final class LessonsStore: ObservableObject {
 
     func stop() {
         speakToken += 1
+        readingId = ""
         if let p = proc, p.isRunning { LessonsStore.killTree(p.processIdentifier) }
         proc = nil
         if speaking { stopEngine(); status = "Stopped." }
@@ -396,8 +401,11 @@ final class LessonsStore: ObservableObject {
             let j = d.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
             let playing = (j?["on"] as? Bool) ?? false
             DispatchQueue.main.async {
-                if token == self.speakToken && !playing && self.speaking && !self.preparing {
+                if playing { self.sawPlaying = true }
+                if token == self.speakToken && !playing && self.speaking && !self.preparing
+                    && (self.sawPlaying || Date().timeIntervalSince(self.handedAt) > 20) {
                     self.speaking = false; self.status = "Finished reading."
+                    if !self.readingId.isEmpty { self.read.insert(self.readingId); self.readingId = ""; self.saveRead() }
                 }
             }
         }.resume()
@@ -428,10 +436,28 @@ final class LessonsWindowController: NSObject, NSWindowDelegate {
         store.reload()
         store.pull()
         window?.makeKeyAndOrderFront(nil)
+        hideSystemTitle()
+        DispatchQueue.main.async { self.hideSystemTitle() }
         NSApp.activate(ignoringOtherApps: true)
     }
 
     func windowWillClose(_ n: Notification) { store.stop() }     // closing the page ends its reading; the app stays open
+
+    /// one title only (one-title-only.md): titleVisibility = .hidden alone still lets macOS draw the title in a window that is
+    /// not full screen (seen 14.12.2026 in Plugin Cloning Desk v13), so the title text field is hidden by hand, every time
+    func hideSystemTitle() {
+        guard let w = window else { return }
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        if let bar = w.standardWindowButton(.closeButton)?.superview {
+            for v in bar.subviews { if let t = v as? NSTextField, t.stringValue == w.title { t.isHidden = true } }
+        }
+    }
+    func windowDidBecomeKey(_ n: Notification) { hideSystemTitle() }
+    func windowDidResignKey(_ n: Notification) { hideSystemTitle() }
+    func windowDidResize(_ n: Notification) { hideSystemTitle() }
+    func windowDidEnterFullScreen(_ n: Notification) { hideSystemTitle() }
+    func windowDidExitFullScreen(_ n: Notification) { hideSystemTitle() }
 }
 
 struct LessonsView: View {
