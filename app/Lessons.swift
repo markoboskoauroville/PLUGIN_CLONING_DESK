@@ -47,31 +47,37 @@ enum Warm {
 }
 
 // ------------------------------------------------------------------ the audio palette (MANTRA_MANIFEST modules/audio-design-language.md)
-/// Marko, 14.12.2026: "Anything audio is skipping my rule about orange and black background things. Make it look like a liquid
-/// sound or Illusion company product." Audio apps (mixers, plug-in desks and hosts, music desks, macro boxes, this window inside
-/// them) take the LiquidSonics Illusion look: deep navy / charcoal panels with soft gradients, bright blue arcs, bars and values.
-/// Values sampled from the reference picture (~/Desktop/Softube/LiquidSonics/Illusion.jpg); our own drawing, never its artwork.
-enum Illusion {
-    static let bg = Warm.hex(0x101420)        // the page: deep navy, never pure black
-    static let well = Warm.hex(0x141824)      // displays, meter wells, the rack
-    static let panel = Warm.hex(0x1c2130)     // sections and cards
-    static let section = Warm.hex(0x242834)   // a raised section, the top bar
-    static let raised = Warm.hex(0x2c3140)    // a button at rest
-    static let line = Warm.hex(0x343a4a)      // hairlines and borders
-    static let text = Warm.hex(0xe0e6f8)      // cool off-white
-    static let muted = Warm.hex(0x8a93a8)     // labels, secondary text (6.0 on bg)
-    static let blue = Warm.hex(0x3d93f8)      // THE accent: arcs, on-states, values, the first series (A, VOX)
-    static let blueLight = Warm.hex(0x6fb0ff) // links, values on raised surfaces
-    static let blueDeep = Warm.hex(0x3868d0)  // bar fills (never text)
-    static let blueDim = Warm.hex(0x284078)   // an inactive arc or bar
-    static let violet = Warm.hex(0xb08cff)    // the second series (B, CLONE, GUITAR): told apart from blue at a glance
-    static let amber = Warm.hex(0xf5b84a)     // attention: a flash, a warning, SOLO
-    static let ok = Warm.hex(0x5fd08a)
-    static let bad = Warm.hex(0xff6b6b)
-    static let onAccent = Warm.hex(0x08101e)  // text on a blue / violet / amber fill
-    static let nsBg = Warm.ns(0x101420)
-    /// the soft depth of a LiquidSonics panel: a gentle top-to-bottom gradient
-    static let panelGradient = LinearGradient(colors: [Warm.hex(0x242a3a), Warm.hex(0x171b27)], startPoint: .top, endPoint: .bottom)
+/// Marko, 14.12.2026: "Anything audio is skipping my rule about orange and black background things." and, sending a screenshot
+/// of LiquidSonics Lustrous Plates Surround: "forget the blue this is a role model". Audio apps (mixers, plug-in desks and
+/// hosts, music desks, macro boxes, this window inside them) take that look: charcoal panels, a pink-red accent for arcs, values
+/// and meter bars, light-grey labels, soft pink-red glows at the panel edges, tall condensed capitals. NO blue.
+/// Values from the rule (sampled from his screenshot); our own drawing, never its artwork or names.
+enum Plates {
+    static let bg = Warm.hex(0x151619)        // the page: charcoal (between #0f1014 and #1f2123), never pure black
+    static let well = Warm.hex(0x0f1014)      // displays, meter wells, the rack
+    static let panel = Warm.hex(0x1f2123)     // sections and cards
+    static let section = Warm.hex(0x2c2d31)   // a raised section, the top bar
+    static let raised = Warm.hex(0x2e3032)    // a button at rest, a knob cap
+    static let line = Warm.hex(0x3a3c41)      // hairlines and borders
+    static let text = Warm.hex(0xe6e6e8)      // off-white
+    static let muted = Warm.hex(0x9a9ca0)     // labels (6.6 on bg)
+    static let accent = Warm.hex(0xf73c69)    // THE accent, pink-red: arcs, on-states, values, the first series (A, VOX)
+    static let accentLight = Warm.hex(0xff7a9a) // small accent text on raised surfaces, links
+    static let bar = Warm.hex(0xcf3960)       // meter bars and fills
+    static let accentDim = Warm.hex(0x5a2233) // an inactive arc, tab or bar
+    static let second = Warm.hex(0xe9b44c)    // the second series (B, CLONE, GUITAR): gold, told apart from pink at a glance
+    static let flash = Warm.hex(0xffffff)     // attention: a white ring (what Fable touches)
+    static let amber = Warm.hex(0xf5b84a)     // a warning
+    static let ok = Warm.hex(0x5fcf8a)
+    static let bad = Warm.hex(0xff5a4a)
+    static let onAccent = Warm.hex(0x14080c)  // text on a pink / gold / green fill
+    static let nsBg = Warm.ns(0x151619)
+    /// a panel's soft depth: charcoal from #1f2123 down to #0f1014
+    static let panelGradient = LinearGradient(colors: [Warm.hex(0x1f2123), Warm.hex(0x0f1014)], startPoint: .top, endPoint: .bottom)
+    /// the soft pink-red glow at a panel's lower edge (put it in .background after the gradient)
+    static let glow = RadialGradient(colors: [Warm.hex(0xf73c69, 0.16), Warm.hex(0xf73c69, 0)], center: .bottom, startRadius: 0, endRadius: 420)
+    /// tall condensed capitals for titles, section names and values
+    static func condensed(_ size: CGFloat, _ weight: Font.Weight = .medium) -> Font { .system(size: size, weight: weight).width(.condensed) }
 }
 
 // ------------------------------------------------------------------ the look: each app passes its own house colours
@@ -90,11 +96,11 @@ struct LessonsTheme {
 
     /// the house warm palette (warm-palette.md): every app that is not an audio app
     static let warm = LessonsTheme()
-    /// the LiquidSonics Illusion look (audio-design-language.md): every audio app
-    static let illusion = LessonsTheme(bg: Illusion.bg, panel: Illusion.panel, line: Illusion.line, text: Illusion.text,
-                                       dim: Illusion.muted, accent: Illusion.blue, done: Illusion.ok, warn: Illusion.amber,
-                                       raised: Illusion.raised, onAccent: Illusion.onAccent, link: Illusion.blueLight)
-    var nsBg: NSColor { self.bg == Illusion.bg ? Illusion.nsBg : Warm.nsBg }
+    /// the audio look (audio-design-language.md, ROLE MODEL Lustrous Plates Surround): every audio app
+    static let audio = LessonsTheme(bg: Plates.bg, panel: Plates.panel, line: Plates.line, text: Plates.text,
+                                    dim: Plates.muted, accent: Plates.accent, done: Plates.ok, warn: Plates.amber,
+                                    raised: Plates.raised, onAccent: Plates.onAccent, link: Plates.accentLight)
+    var nsBg: NSColor { self.bg == Plates.bg ? Plates.nsBg : Warm.nsBg }
 }
 
 // ------------------------------------------------------------------ the public face of the kit
@@ -108,7 +114,7 @@ enum Lessons {
 
     /// once, in applicationDidFinishLaunching. appId: plugin-cloning-desk, audio-plugin-host, mixing-desk, suno-groq-desk ...
     /// supportName: the folder under ~/Library/Application Support (usually the app's name).
-    /// theme: `.illusion` for an audio app (audio-design-language.md), `.warm` (the default) for every other app.
+    /// theme: `.audio` for an audio app (audio-design-language.md), `.warm` (the default) for every other app.
     static func setup(appId: String, appName: String, supportName: String, theme: LessonsTheme = LessonsTheme()) {
         self.appId = appId; self.appName = appName; self.supportName = supportName; self.theme = theme
         // `--lessons` on the command line opens the window at start; a distributed notification opens it from outside:
@@ -612,7 +618,7 @@ struct LessonsView: View {
                 .buttonStyle(.plain).focusable(false).fixedSize()
                 .help(showList ? "back to the page" : "the list of lessons")
             }
-            Text("LESSONS").font(.system(size: 20, weight: .ultraLight)).tracking(6).fixedSize()   // thin, wide-spaced (audio-design-language.md)
+            Text("L E S S O N S").font(.system(size: 18, weight: .light).width(.condensed)).tracking(3).fixedSize()   // wide-spaced capitals (audio-design-language.md)
             Text(Lessons.appName).font(.system(size: 13, weight: .semibold)).foregroundColor(theme.dim)
                 .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
             Spacer(minLength: 4)

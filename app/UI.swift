@@ -5,28 +5,28 @@
 import SwiftUI
 
 enum C {
-    // v21 (Marko, 14.12.2026: "Anything audio is skipping my rule about orange and black background things. Make it look like a
-    // liquid sound or Illusion company product."): the Illusion palette (Lessons.swift, from the kit; MANTRA_MANIFEST
-    // modules/audio-design-language.md). v18-v20 were warm (orange on black).
-    static let bg = Illusion.bg
-    static let panel = Illusion.panel
-    static let line = Illusion.line
-    static let text = Illusion.text
-    static let dim = Illusion.muted
-    static let accent = Illusion.blue
-    static let green = Illusion.ok
-    static let amber = Illusion.amber
-    static let red = Illusion.bad
-    static let raised = Illusion.raised
-    static let onAccent = Illusion.onAccent
+    // v22 (Marko, 14.12.2026: "Anything audio is skipping my rule about orange and black background things." and, of LiquidSonics
+    // Lustrous Plates Surround, "forget the blue this is a role model"): the audio palette Plates (Lessons.swift, from the kit;
+    // MANTRA_MANIFEST modules/audio-design-language.md, ROLE MODEL). v18-v20 were warm (orange on black), v21 Illusion blue.
+    static let bg = Plates.bg
+    static let panel = Plates.panel
+    static let line = Plates.line
+    static let text = Plates.text
+    static let dim = Plates.muted
+    static let accent = Plates.accent
+    static let green = Plates.ok
+    static let amber = Plates.amber
+    static let red = Plates.bad
+    static let raised = Plates.raised
+    static let onAccent = Plates.onAccent
     static func named(_ s: String) -> Color {
         switch s {
         case "gray": return dim
         case "orange": return Warm.orange
-        case "cyan": return Illusion.blueLight
+        case "cyan": return Plates.accentLight
         case "red": return red
         case "green": return green
-        case "purple": return Illusion.violet
+        case "purple": return Plates.second
         default: return amber
         }
     }

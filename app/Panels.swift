@@ -141,7 +141,7 @@ struct TabsHead: View {
             }
             .frame(maxHeight: .infinity, alignment: .top)
         }
-        .background(Illusion.panelGradient)
+        .background(ZStack { Plates.panelGradient; Plates.glow })
     }
 }
 
@@ -181,7 +181,7 @@ struct MonitorRow: View {
         }
         .padding(.horizontal, 10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .background(Illusion.panel)
+        .background(Plates.panel)
         .help("MONITOR, for your ears only: after MASTER, never in what is measured; the Mac's volume is never touched. ⤢ = the full AAM strip.")
     }
 
@@ -231,7 +231,7 @@ struct MonitorBars: View {
             let x = CGFloat(max(0, min(1, v)))          // AAM levels: 0...1 over -60...0 dB
             ZStack(alignment: .leading) {
                 Rectangle().fill(C.raised)
-                Rectangle().fill(x > 0.95 ? Illusion.bad : (x > 0.8 ? Illusion.amber : Illusion.blue)).frame(width: g.size.width * x)
+                Rectangle().fill(x > 0.95 ? Plates.bad : (x > 0.8 ? Plates.amber : Plates.accent)).frame(width: g.size.width * x)
             }
         }
     }

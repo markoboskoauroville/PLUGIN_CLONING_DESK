@@ -173,11 +173,11 @@ final class SongData {
     }
 }
 
-/// the 3-band colours (v21 Illusion: low deep blue, mid bright blue, high cool white)
+/// the 3-band colours (v22: low deep red, mid pink-red, high off-white)
 enum WaveC {
-    static let low = Warm.hex(0x2f5bc0)
-    static let mid = Warm.hex(0x5aa8ff)
-    static let high = Illusion.text
+    static let low = Warm.hex(0x8a1f3c)
+    static let mid = Warm.hex(0xf73c69)
+    static let high = Plates.text
 }
 
 /// three centred bars, the lows widest, the highs on top (the 3-band look)
