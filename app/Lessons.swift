@@ -533,7 +533,7 @@ struct LessonsView: View {
                         Button(action: { store.toggleRead(c) }) {
                             Image(systemName: isRead ? "checkmark.circle.fill" : "circle")
                                 .font(.system(size: 14)).foregroundColor(isRead ? theme.done : theme.dim)
-                        }.buttonStyle(.plain).help(isRead ? "read: click to mark it unread" : "not read yet: click to mark it read")
+                        }.buttonStyle(.plain).focusable(false).help(isRead ? "read: click to mark it unread" : "not read yet: click to mark it read")
                         Text("\(i + 1).").font(.system(size: 12, design: .monospaced)).foregroundColor(theme.dim).frame(width: 26, alignment: .trailing)
                         Text(c.title).font(.system(size: 13, weight: i == store.index ? .bold : .regular)).lineLimit(2)
                         Spacer(minLength: 0)
@@ -694,6 +694,7 @@ struct LessonButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusable(false)          // a stray Space (another program's key) never starts a reading: only a click does (14.12.2026)
         .disabled(!enabled)
     }
 }
