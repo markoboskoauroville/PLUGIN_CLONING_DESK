@@ -100,6 +100,7 @@ struct ControlBar: View {
                    })
                 .frame(width: 160)
             Text(String(format: "%.1f dB", b.masterDb)).font(mono(13, .semibold)).frame(width: 70, alignment: .trailing)
+            BenchButton(label: "LESSONS", flashing: b.flash.contains("lessons")) { b.act(["cmd": "lessons"], .marko) }
             BenchButton(label: "RESET LAYOUT") { b.resetLayout(); b.addLog(.marko, "RESET LAYOUT") }
             Text("v\(VERSION)").font(ui(11, .semibold)).foregroundColor(C.dim)
         }
@@ -987,6 +988,8 @@ final class ScreenMenu: NSObject, NSMenuDelegate {
         let main = NSMenu()
         let appItem = NSMenuItem(); main.addItem(appItem)
         let appMenu = NSMenu()
+        appMenu.addItem(Lessons.menuItem())                       // v13: Lessons ⌘L
+        appMenu.addItem(NSMenuItem.separator())
         appMenu.addItem(withTitle: "Quit \(APP_NAME)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         appItem.submenu = appMenu
         let winItem = NSMenuItem(); main.addItem(winItem)

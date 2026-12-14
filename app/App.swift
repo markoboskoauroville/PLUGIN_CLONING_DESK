@@ -8,7 +8,7 @@ import AppKit
 import SwiftUI
 import AVFoundation
 
-let VERSION = 12
+let VERSION = 13
 let APP_NAME = "Plugin Cloning Desk (Mantra)"
 
 @main
@@ -41,9 +41,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let id = Bundle.main.bundleIdentifier,
            let other = NSRunningApplication.runningApplications(withBundleIdentifier: id).first(where: { $0.processIdentifier != me }) {
             other.activate(options: [.activateAllWindows])
+            if CommandLine.arguments.contains("--lessons") {      // v13: the running copy opens its Lessons window
+                DistributedNotificationCenter.default().postNotificationName(Lessons.openNotification, object: "plugin-cloning-desk",
+                                                                             userInfo: nil, deliverImmediately: true)
+            }
             exit(0)
         }
         _ = BenchController.launchedAt
+        // v13 (Marko, 14.12.2026): the Lessons window, kit MANTRA_MANIFEST/kits/lessons-window; the cards stay in the private
+        // clone SOURCE_OF_TRUTH_BOOKS_PRIVATE and are read at runtime, never bundled.
+        Lessons.setup(appId: "plugin-cloning-desk", appName: APP_NAME, supportName: APP_NAME,
+                      theme: LessonsTheme(bg: C.bg, panel: C.panel, line: C.line, text: C.text, dim: C.dim, accent: C.accent,
+                                          done: C.green, warn: C.amber))
         BenchController.shared.desk = model
         ScreenMenu.shared.install()
         BenchController.shared.open()

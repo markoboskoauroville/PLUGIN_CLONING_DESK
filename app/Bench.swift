@@ -807,6 +807,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         switch cmd {
         case "open": open(); text = "open the bench"
         case "close": closeWindow(); text = "close the bench"
+        case "lessons": Lessons.open(); text = "open the Lessons window"; keys = ["lessons"]
         case "load_stems":
             loadStems(vox: a["vox"] as? String ?? (voxPath.isEmpty ? nil : voxPath), guitar: a["guitar"] as? String ?? (guitarPath.isEmpty ? nil : guitarPath))
             text = "load stems"; keys = ["lanes"]
