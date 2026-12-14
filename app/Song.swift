@@ -175,9 +175,9 @@ final class SongData {
 
 /// the 3-band colours (v22: low deep red, mid pink-red, high off-white)
 enum WaveC {
-    static let low = Warm.hex(0x8a1f3c)
-    static let mid = Warm.hex(0xf73c69)
-    static let high = Plates.text
+    static var low: Color { Look.accent.opacity(0.45) }
+    static var mid: Color { Look.accent }
+    static var high: Color { Look.text }
 }
 
 /// three centred bars, the lows widest, the highs on top (the 3-band look)

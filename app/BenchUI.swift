@@ -7,10 +7,10 @@ import SwiftUI
 import Combine
 
 enum BC {
-    static let a = Plates.accent                                  // ORIGINAL, side A, VOX (v22: the pink-red accent)
-    static let b = Plates.second                                // CLONE, side B, GUITAR (gold: told apart from pink)
-    static let flash = Plates.flash                             // what Fable touches: a white ring
-    static let play = Plates.ok
+    static var a: Color { Look.accent }                                  // ORIGINAL, side A, VOX (v22: the pink-red accent)
+    static var b: Color { Look.second }                                // CLONE, side B, GUITAR (gold: told apart from pink)
+    static var flash: Color { Look.flash }                             // what Fable touches: a white ring
+    static var play: Color { Look.ok }
     static func side(_ k: String) -> Color { k == "orig" ? a : b }
 }
 
@@ -113,6 +113,7 @@ struct ControlBar: View {
             HStack(spacing: 10) {
                 Color.clear.frame(width: 62, height: 1)               // the window's own buttons sit here
                 PanelToggles(p: b.panels)                            // v11: show / hide each panel (Resolve's top-left boxes)
+                TopSkin { on in b.setOnTop(on) }                     // v23: TOP and SKIN side by side (the standard, 14.12.2026)
             }
             HStack(spacing: 10) {
                 BenchButton(label: "A | B  BENCH", on: b.tab == "bench", color: C.accent, flashing: b.flash.contains("tab")) {
@@ -213,9 +214,9 @@ func sectionColor(_ label: String) -> Color {
     case "intro", "in": return Warm.hex(0x8a8c92)
     case "verse": return Warm.hex(0xe9b44c)
     case "pre-chorus", "post-chorus": return Warm.hex(0xff7a9a)
-    case "chorus": return Plates.accent
-    case "bridge": return Plates.second
-    case "buildup": return Plates.amber
+    case "chorus": return Look.accent
+    case "bridge": return Look.second
+    case "buildup": return Look.amber
     case "drop": return Warm.hex(0xff5a4a)
     case "break", "breakdown": return Warm.hex(0x6a6c72)
     case "groove", "instrumental": return Warm.hex(0xd9a0a8)
@@ -223,7 +224,7 @@ func sectionColor(_ label: String) -> Color {
     case "trim": return Warm.hex(0x4a4c52)
     default: break
     }
-    let pal: [Color] = [Plates.accent, Warm.hex(0xe9b44c), Plates.second, Warm.hex(0xff7a9a), Plates.amber, Warm.hex(0xd9a0a8),
+    let pal: [Color] = [Look.accent, Warm.hex(0xe9b44c), Look.second, Warm.hex(0xff7a9a), Look.amber, Warm.hex(0xd9a0a8),
                         Warm.hex(0xff5a4a), Warm.hex(0x6a6c72)]
     let v = Int(label.unicodeScalars.first?.value ?? 65) - 65
     return pal[((v % pal.count) + pal.count) % pal.count]
@@ -242,7 +243,7 @@ struct SidePanel: View {
         VStack(alignment: .leading, spacing: 0) {
             FlowRows(hSpacing: 14, vSpacing: 6) {                 // v18: the buttons wrap under the title in a narrow pane
               HStack(alignment: .center, spacing: 10) {
-                Text("\(s.letter) · \(s.title)").font(Plates.condensed(28, .semibold)).foregroundColor(col).lineLimit(1).fixedSize()
+                Text("\(s.letter) · \(s.title)").font(Look.condensed(28, .semibold)).foregroundColor(col).lineLimit(1).fixedSize()
                     .maximizes(b.panels, s.key == "orig" ? "ORIGINAL" : "CLONE")
                 ExpandButton(p: b.panels, name: s.key == "orig" ? "ORIGINAL" : "CLONE")
                 if listening {
@@ -583,7 +584,7 @@ struct LaneView: View {
         }
         let ph = x(clock.pos, w)
         if ph >= labelW && ph <= labelW + w {
-            ctx.fill(Path(CGRect(x: ph - 1, y: 0, width: 2, height: size.height)), with: .color(b.playing ? BC.play : Plates.text))
+            ctx.fill(Path(CGRect(x: ph - 1, y: 0, width: 2, height: size.height)), with: .color(b.playing ? BC.play : Look.text))
         }
     }
 }
@@ -651,13 +652,13 @@ final class LogColumn: NSView {
     static let bold = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .bold)
 
     init(b: BenchController) {
-        let h = NSHostingView(rootView: ColumnHeader(b: b, desk: b.desk ?? DeskModel()).tint(Plates.accent))
+        let h = NSHostingView(rootView: SkinRoot(content: ColumnHeader(b: b, desk: b.desk ?? DeskModel())))
         h.sizingOptions = []
         header = h
-        let mh = NSHostingView(rootView: MonitorPanel(b: b).tint(Plates.accent))
+        let mh = NSHostingView(rootView: SkinRoot(content: MonitorPanel(b: b)))
         mh.sizingOptions = []
         monitor = mh
-        let mr = NSHostingView(rootView: MonitorRow(b: b).tint(Plates.accent))
+        let mr = NSHostingView(rootView: SkinRoot(content: MonitorRow(b: b)))
         mr.sizingOptions = []
         monitorRow = mr
         let sv = NSTextView.scrollableTextView()
@@ -667,7 +668,7 @@ final class LogColumn: NSView {
         tv.isEditable = false
         tv.isSelectable = true
         tv.drawsBackground = true
-        tv.backgroundColor = Warm.ns(0x151619)
+        tv.backgroundColor = Look.nsBg
         tv.textContainerInset = NSSize(width: 6, height: 6)
         scroll.drawsBackground = true
         scroll.backgroundColor = tv.backgroundColor
@@ -732,7 +733,7 @@ final class LogColumn: NSView {
         m.append(NSAttributedString(string: l.time + "  ", attributes: [.font: font, .foregroundColor: Warm.ns(0x9a9ca0)]))
         m.append(NSAttributedString(string: l.src.padding(toLength: 6, withPad: " ", startingAt: 0) + " ",
                                     attributes: [.font: bold, .foregroundColor: color(l.src)]))
-        let tc: NSColor = l.src == "ERROR" ? color("ERROR") : Warm.ns(0xe6e6e8)
+        let tc: NSColor = l.src == "ERROR" ? color("ERROR") : NSColor(Look.text)
         m.append(NSAttributedString(string: l.text + "\n", attributes: [.font: font, .foregroundColor: tc]))
         return m
     }
@@ -852,7 +853,7 @@ final class DividerHandle: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ r: NSRect) {
-        Warm.ns(0x1f2123).setFill(); bounds.fill()
+        NSColor(Look.panel).setFill(); bounds.fill()
         guard let s = split else { return }
         Warm.ns(0x4a4c52).setFill()
         let g = s.isVertical ? NSRect(x: bounds.midX - 0.5, y: bounds.midY - 18, width: 1, height: 36)
@@ -898,7 +899,7 @@ final class HeadBody: NSView {
 }
 
 func hosted<V: View>(_ v: V) -> NSView {
-    let h = NSHostingView(rootView: v.tint(Plates.accent))        // sliders and progress in the accent (v22: pink-red)
+    let h = NSHostingView(rootView: SkinRoot(content: v))        // sliders and progress in the accent (v22: pink-red)
     h.sizingOptions = []
     return h
 }
@@ -978,7 +979,7 @@ final class BenchLayout {
                                hosted(LaneView(b: b, clock: b.clock, idx: 0)), hosted(LaneView(b: b, clock: b.clock, idx: 1)))
         let songAndLanes = BenchSplit(key: "song", vertical: false, min0: 90, min1: 100, def: 0.34,
                                       hosted(SongView(b: b, clock: b.clock)), lanes)      // v11: the song as djay shows it
-        let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(ZStack { Plates.panelGradient; Plates.glow })), songAndLanes, headH: 64)
+        let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(ZStack { Look.panelGradient; Look.glow })), songAndLanes, headH: 64)
         bottomHB = bottom
         let editors = BenchSplit(key: "editors", vertical: true, min0: 260, min1: 260, def: 0.5,
                                  hosted(SidePanel(b: b, s: b.orig, clock: b.clock)), hosted(SidePanel(b: b, s: b.clone, clock: b.clock)))
@@ -986,7 +987,7 @@ final class BenchLayout {
         let deskPane = hosted(DeskView(model: b.desk ?? DeskModel()))
         let tb = TabBox(rows, deskPane, hosted(SongDataPanel(b: b)))      // v12: the third pane is the SONG DATA tab
         tabs = tb
-        let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(ZStack { Plates.panelGradient; Plates.glow })), tb, headH: 62)
+        let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(ZStack { Look.panelGradient; Look.glow })), tb, headH: 62)
         mainHB = main
         let col = LogColumn(b: b)
         b.logView = col

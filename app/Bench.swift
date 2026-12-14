@@ -218,6 +218,26 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     @Published var sectionsSrc = ""             // "djay" when djay's own sections are shown, else "ours"
     var layout: BenchLayout?
     weak var logView: LogColumn?
+    var skinObserver: NSObjectProtocol?
+
+    /// v23: TOP (always on top), from the TOP button beside SKIN
+    func setOnTop(_ on: Bool) {
+        window?.level = on ? .floating : .normal
+        addLog(.marko, on ? "TOP on" : "TOP off")
+    }
+
+    /// v23: a SKIN switch (kits/audio-skins): the SwiftUI panes redraw by themselves (SkinRoot); here the AppKit parts and Lessons
+    func skinChanged() {
+        window?.backgroundColor = Look.nsBg
+        if let lv = logView {
+            lv.tv.backgroundColor = Look.nsBg; lv.scroll.backgroundColor = Look.nsBg
+            lv.fill(log)
+        }
+        func redraw(_ v: NSView) { v.needsDisplay = true; v.subviews.forEach(redraw) }
+        if let cv = window?.contentView { redraw(cv) }
+        Lessons.setTheme(Look.lessonsTheme())
+        addLog(.marko, "SKIN \(SkinStore.shared.id.rawValue)")
+    }
 
     // files and scheduling
     var fileV: AVAudioFile?
@@ -250,7 +270,11 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             w.titlebarAppearsTransparent = true
             w.isReleasedWhenClosed = false
             w.contentMinSize = NSSize(width: 960, height: 720)          // v19: room for the wrapped bars and the lanes
-            w.backgroundColor = Plates.nsBg                         // v22: charcoal (audio-design-language.md)
+            w.backgroundColor = Look.nsBg                         // the skin's page colour (kits/audio-skins)
+            w.level = UserDefaults.standard.bool(forKey: "onTop") ? .floating : .normal      // v23: TOP, remembered
+            skinObserver = NotificationCenter.default.addObserver(forName: .skinChanged, object: nil, queue: .main) { [weak self] _ in
+                self?.skinChanged()
+            }
             let lay = BenchLayout(b: self)
             layout = lay
             w.contentView = lay.outer

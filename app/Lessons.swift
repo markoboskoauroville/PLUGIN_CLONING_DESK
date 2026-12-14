@@ -100,7 +100,7 @@ struct LessonsTheme {
     static let audio = LessonsTheme(bg: Plates.bg, panel: Plates.panel, line: Plates.line, text: Plates.text,
                                     dim: Plates.muted, accent: Plates.accent, done: Plates.ok, warn: Plates.amber,
                                     raised: Plates.raised, onAccent: Plates.onAccent, link: Plates.accentLight)
-    var nsBg: NSColor { self.bg == Plates.bg ? Plates.nsBg : Warm.nsBg }
+    var nsBg: NSColor { NSColor(self.bg) }
 }
 
 // ------------------------------------------------------------------ the public face of the kit
@@ -121,6 +121,12 @@ enum Lessons {
         //   python3 -c 'from Foundation import *; NSDistributedNotificationCenter.defaultCenter().postNotificationName_object_userInfo_deliverImmediately_("org.mantra.lessons.open", "<app-id>", None, True)'
         DistributedNotificationCenter.default().addObserver(forName: openNotification, object: appId, queue: .main) { _ in open() }
         if CommandLine.arguments.contains("--lessons") { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { open() } }
+    }
+
+    /// a new look while the app runs (an audio app's SKIN switch, kits/audio-skins): the open window is redrawn in it
+    static func setTheme(_ t: LessonsTheme) {
+        theme = t
+        controller?.applyTheme()
     }
 
     static func open() {
@@ -546,6 +552,13 @@ final class LessonsWindowController: NSObject, NSWindowDelegate {
         hideSystemTitle()
         DispatchQueue.main.async { self.hideSystemTitle() }
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func applyTheme() {
+        guard let w = window else { return }
+        w.backgroundColor = Lessons.theme.nsBg
+        w.contentView = NSHostingView(rootView: LessonsView(store: store, theme: Lessons.theme))
+        hideSystemTitle()
     }
 
     func windowWillClose(_ n: Notification) { store.stop() }     // closing the page ends its reading; the app stays open

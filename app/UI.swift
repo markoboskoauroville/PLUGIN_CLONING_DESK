@@ -8,25 +8,25 @@ enum C {
     // v22 (Marko, 14.12.2026: "Anything audio is skipping my rule about orange and black background things." and, of LiquidSonics
     // Lustrous Plates Surround, "forget the blue this is a role model"): the audio palette Plates (Lessons.swift, from the kit;
     // MANTRA_MANIFEST modules/audio-design-language.md, ROLE MODEL). v18-v20 were warm (orange on black), v21 Illusion blue.
-    static let bg = Plates.bg
-    static let panel = Plates.panel
-    static let line = Plates.line
-    static let text = Plates.text
-    static let dim = Plates.muted
-    static let accent = Plates.accent
-    static let green = Plates.ok
-    static let amber = Plates.amber
-    static let red = Plates.bad
-    static let raised = Plates.raised
-    static let onAccent = Plates.onAccent
+    static var bg: Color { Look.bg }
+    static var panel: Color { Look.panel }
+    static var line: Color { Look.line }
+    static var text: Color { Look.text }
+    static var dim: Color { Look.muted }
+    static var accent: Color { Look.accent }
+    static var green: Color { Look.ok }
+    static var amber: Color { Look.amber }
+    static var red: Color { Look.bad }
+    static var raised: Color { Look.raised }
+    static var onAccent: Color { Look.onAccent }
     static func named(_ s: String) -> Color {
         switch s {
         case "gray": return dim
         case "orange": return Warm.orange
-        case "cyan": return Plates.accentLight
+        case "cyan": return Look.accentLight
         case "red": return red
         case "green": return green
-        case "purple": return Plates.second
+        case "purple": return Look.second
         default: return amber
         }
     }
