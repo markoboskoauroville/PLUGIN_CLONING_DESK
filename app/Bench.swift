@@ -214,6 +214,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
     @Published var showGrid = true
     let panels = Panels()                        // v11: panel toggles / expand (Panels.swift)
     @Published var song: SongData?               // v11: the song's sidecar (<mix>.analysis.json)
+    private var songLoading = ""                 // v15: the sidecar being read now (the analysis arrives twice at start: one read)
     @Published var sectionsSrc = ""             // "djay" when djay's own sections are shown, else "ours"
     var layout: BenchLayout?
     weak var logView: LogColumn?
@@ -1020,10 +1021,12 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
         }
         anMix = (r["mix"] as? String).map { ($0 as NSString).lastPathComponent } ?? ""
         let sc = (r["sidecar"] as? String) ?? (r["mix"] as? String).map { $0 + ".analysis.json" } ?? ""
-        if !sc.isEmpty && song?.path != sc {
+        if !sc.isEmpty && song?.path != sc && songLoading != sc {
+            songLoading = sc
             DispatchQueue.global(qos: .userInitiated).async {
                 let sd = SongData(path: sc)
                 DispatchQueue.main.async {
+                    self.songLoading = ""
                     self.song = sd
                     if let sd { self.addLog(.djay, "song data: \((sd.path as NSString).lastPathComponent) · \(sd.strip)") }
                 }

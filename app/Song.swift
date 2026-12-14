@@ -190,37 +190,43 @@ func drawBands(_ ctx: GraphicsContext, x: CGFloat, w: CGFloat, mid: CGFloat, h: 
     ctx.fill(Path(CGRect(x: x, y: mid - hh / 2, width: w, height: hh)), with: .color(WaveC.high))
 }
 
-// ---------------------------------------------------------------- the song view: overview (whole song) over detail (around the playhead)
+// ---------------------------------------------------------------- the song view: ONE lane for the whole song (v15)
+// Marko, 14.12.2026: "Why do I have the same track two times in Desk? ... I don't need duplicates. I just need it 1 time."
+// Until v14 the SONG panel drew the song twice (overview + a zoomed detail row) and the timeline drew the sections again.
+// Now: one section bar (djay's sections, numbered; a click loops a section), the song's waveform once, and one thin strip
+// with the bar numbers, BPM, key, bar.beat and section. The timeline below carries only the time ruler, VOX and GUITAR.
 struct SongView: View {
     @ObservedObject var b: BenchController
     @ObservedObject var clock: BenchClock
     let labelW: CGFloat = 96
-    let detailSpan: Double = 12          // seconds shown in the detail view
+    let secH: CGFloat = 18
+    let stripH: CGFloat = 18
 
     var body: some View {
         GeometryReader { g in
             let w = max(10, g.size.width - labelW)
-            let ovH: CGFloat = 52
+            let h = g.size.height
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, size in
-                    drawOverview(ctx, w: w, h: ovH)
-                    drawDetail(ctx, w: w, top: ovH + 4, h: size.height - ovH - 4)
+                    drawOverview(ctx, w: w, h: size.height - stripH)
+                    drawStrip(ctx, w: w, top: size.height - stripH)
                 }
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 4) {
                         Text("SONG").font(ui(15, .heavy)).maximizes(b.panels, "SONG")
                         ExpandButton(p: b.panels, name: "SONG")
                     }
-                    Text(b.song == nil ? "no sidecar" : "djay view").font(ui(10)).foregroundColor(b.song == nil ? C.amber : C.dim)
+                    Text(b.song == nil ? "no sidecar" : "sections · djay").font(ui(10)).foregroundColor(b.song == nil ? C.amber : C.dim)
                 }.padding(.leading, 12).padding(.top, 6).frame(width: labelW, alignment: .leading)
                 Color.clear.contentShape(Rectangle())
-                    .frame(width: w, height: g.size.height)
+                    .frame(width: w, height: h)
                     .gesture(DragGesture(minimumDistance: 0).onEnded { v in
-                        let x = v.location.x
-                        let t: Double
-                        if v.startLocation.y < ovH { t = Double(x / w) * b.duration }
-                        else { t = clock.pos - detailSpan / 2 + Double(x / w) * detailSpan }
-                        b.act(["cmd": "seek", "s": max(0, min(b.duration, t))], .marko)
+                        let t = max(0, min(b.duration, Double(v.location.x / w) * b.duration))
+                        if v.startLocation.y < secH + 1 && abs(v.location.x - v.startLocation.x) < 4 && !b.sections.isEmpty {
+                            b.act(["cmd": "section", "s": t], .marko)     // a click on a section: loop it
+                        } else {
+                            b.act(["cmd": "seek", "s": t], .marko)
+                        }
                     })
                     .offset(x: labelW)
             }
@@ -231,14 +237,17 @@ struct SongView: View {
     func drawOverview(_ ctx: GraphicsContext, w: CGFloat, h: CGFloat) {
         let dur = max(0.001, b.duration)
         func x(_ t: Double) -> CGFloat { labelW + CGFloat(t / dur) * w }
-        let secH: CGFloat = 13
-        for sc in b.sections {                                  // phrase blocks, named
+        for (i, sc) in b.sections.enumerated() {                // the ONE section bar (djay's), numbered
             let x0 = x(sc.start), x1 = x(sc.end)
             let r = CGRect(x: x0, y: 1, width: max(1, x1 - x0 - 1), height: secH)
             ctx.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(sectionColor(sc.label).opacity(0.75)))
+            if let ra = b.regionStart, let rb = b.regionEnd, abs(ra - sc.start) < 0.01, abs(rb - sc.end) < 0.01 {
+                ctx.stroke(Path(roundedRect: r, cornerRadius: 2), with: .color(.white), lineWidth: 1.5)
+            }
             if x1 - x0 > 26 {
                 var c2 = ctx; c2.clip(to: Path(r))
-                c2.draw(Text(sc.label).font(ui(9, .bold)).foregroundColor(.black), at: CGPoint(x: x0 + 3, y: 1 + secH / 2), anchor: .leading)
+                let t = x1 - x0 > 90 ? "\(i + 1) \(sc.label)" : sc.label
+                c2.draw(Text(t).font(ui(10, .bold)).foregroundColor(.black), at: CGPoint(x: x0 + 3, y: 1 + secH / 2), anchor: .leading)
             }
         }
         let top = secH + 3, wh = h - top
@@ -256,49 +265,26 @@ struct SongView: View {
         ctx.fill(Path(CGRect(x: x(clock.pos) - 1, y: 0, width: 2, height: h)), with: .color(.white))
     }
 
-    func drawDetail(_ ctx: GraphicsContext, w: CGFloat, top: CGFloat, h: CGFloat) {
-        guard h > 8 else { return }
-        let t0 = clock.pos - detailSpan / 2
-        func x(_ t: Double) -> CGFloat { labelW + CGFloat((t - t0) / detailSpan) * w }
-        ctx.fill(Path(CGRect(x: labelW, y: top, width: w, height: h)), with: .color(Color.black.opacity(0.35)))
-        if let sc = b.sectionAt(clock.pos) {                    // the current phrase, as a coloured band on top
-            let x0 = max(labelW, x(sc.start)), x1 = min(labelW + w, x(sc.end))
-            ctx.fill(Path(CGRect(x: x0, y: top, width: max(1, x1 - x0), height: 3)), with: .color(sectionColor(sc.label)))
-        }
-        if let s = b.song {
-            let step = detailSpan / Double(w)
-            let mid = top + h / 2
-            var px: CGFloat = 0
-            while px < w {
-                let t = t0 + Double(px) * step
-                if t >= 0 && t <= b.duration { drawBands(ctx, x: labelW + px, w: 2, mid: mid, h: h - 18, c: s.col(at: t, span: step * 2)) }
-                px += 2
-            }
-            for (t, n) in s.cues where t >= t0 && t <= t0 + detailSpan {
-                let cx = x(t)
-                ctx.fill(Path(CGRect(x: cx, y: top, width: 2, height: h)), with: .color(C.red))
-                var tri = Path(); tri.move(to: CGPoint(x: cx - 5, y: top + h)); tri.addLine(to: CGPoint(x: cx + 6, y: top + h)); tri.addLine(to: CGPoint(x: cx + 0.5, y: top + h - 8)); tri.closeSubpath()
-                ctx.fill(tri, with: .color(C.red))
-                ctx.draw(Text(n).font(ui(9, .bold)).foregroundColor(C.red), at: CGPoint(x: cx + 4, y: top + h - 10), anchor: .bottomLeading)
-            }
-        }
-        // the beat grid: beats faint, downbeats strong with their bar numbers
-        var pb = Path()
-        for t in b.beats where t >= t0 && t <= t0 + detailSpan { pb.addRect(CGRect(x: x(t), y: top + 4, width: 1, height: h - 4)) }
-        ctx.fill(pb, with: .color(.white.opacity(0.28)))
-        for (i, t) in b.downbeats.enumerated() where t >= t0 && t <= t0 + detailSpan {
-            ctx.fill(Path(CGRect(x: x(t) - 0.5, y: top + 4, width: 2, height: h - 4)), with: .color(C.amber.opacity(0.9)))
-            ctx.draw(Text("\(i + 1)").font(mono(10, .bold)).foregroundColor(C.amber), at: CGPoint(x: x(t) + 3, y: top + 5), anchor: .topLeading)
-        }
-        // the playhead in the middle, and the chip
-        let cx = labelW + w / 2
-        ctx.fill(Path(CGRect(x: cx - 1, y: top, width: 2, height: h)), with: .color(.white))
+    /// the one info strip under the song: bar numbers along the whole song, and BPM · key · bar.beat · section at the right
+    func drawStrip(_ ctx: GraphicsContext, w: CGFloat, top: CGFloat) {
+        let dur = max(0.001, b.duration)
+        func x(_ t: Double) -> CGFloat { labelW + CGFloat(t / dur) * w }
+        ctx.fill(Path(CGRect(x: labelW, y: top, width: w, height: stripH)), with: .color(Color.black.opacity(0.35)))
         var chip = b.anBpm > 0 ? String(format: "%.1f BPM", b.anBpm) : ""
-        if !b.anKey.isEmpty { chip += "  ·  \(b.anKey)" }
+        if !b.anKey.isEmpty { chip += (chip.isEmpty ? "" : "  ·  ") + b.anKey }
         let sec = b.sectionAt(clock.pos)
-        chip += "  ·  " + barLine(b.barBeat(clock.pos), sec)
+        chip += (chip.isEmpty ? "" : "  ·  ") + barLine(b.barBeat(clock.pos), sec)
+        let chipW = CGFloat(chip.count) * 7.2 + 16
+        let every = max(1, Int((Double(b.downbeats.count) * 28 / Double(max(1, w))).rounded(.up)))   // a number every N bars, never crowded
+        for (i, t) in b.downbeats.enumerated() where (i % every) == 0 {
+            let px = x(t)
+            guard px < labelW + w - chipW else { continue }
+            ctx.fill(Path(CGRect(x: px, y: top + 2, width: 1, height: 5)), with: .color(C.amber.opacity(0.8)))
+            ctx.draw(Text("\(i + 1)").font(mono(9, .bold)).foregroundColor(C.amber.opacity(0.85)), at: CGPoint(x: px + 2, y: top + stripH / 2 + 2), anchor: .leading)
+        }
+        ctx.fill(Path(CGRect(x: x(clock.pos) - 1, y: top, width: 2, height: stripH)), with: .color(.white))
         ctx.draw(Text(chip).font(mono(11, .bold)).foregroundColor(sec.map { sectionColor($0.label) } ?? C.amber),
-                 at: CGPoint(x: labelW + w - 8, y: top + 6), anchor: .topTrailing)
+                 at: CGPoint(x: labelW + w - 8, y: top + stripH / 2), anchor: .trailing)
     }
 }
 

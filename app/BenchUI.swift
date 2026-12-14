@@ -351,7 +351,9 @@ struct LaneView: View {
     let idx: Int
     let labelW: CGFloat = 96
     var timeH: CGFloat { idx == 0 ? 22 : 0 }
-    var secH: CGFloat { idx == 0 && (!b.sections.isEmpty || !b.anKey.isEmpty) ? 22 : 0 }   // the section band: djay's only (v11)
+    // the section band: djay's only (v11). v15 (Marko, 14.12.2026: "I don't need duplicates. I just need it 1 time"): drawn
+    // here only when the SONG panel is not on screen; otherwise the SONG lane carries the one section bar.
+    var secH: CGFloat { idx == 0 && !b.panels.isShown("SONG") && (!b.sections.isEmpty || !b.anKey.isEmpty) ? 22 : 0 }
     var rulerH: CGFloat { timeH + secH }
 
     var body: some View {
@@ -463,7 +465,7 @@ struct LaneView: View {
                         ctx.stroke(Path(roundedRect: r, cornerRadius: 3), with: .color(.white), lineWidth: 1.5)
                     }
                     if x1 - x0 > 22 {
-                        let t = x1 - x0 > 110 ? "\(i + 1) \(sc.label) · djay" : sc.label
+                        let t = x1 - x0 > 110 ? "\(i + 1) \(sc.label)" : sc.label
                         var c2 = ctx; c2.clip(to: Path(r))
                         c2.draw(Text(t).font(ui(10, .bold)).foregroundColor(.black), at: CGPoint(x: x0 + 4, y: timeH + secH / 2), anchor: .leading)
                     }
