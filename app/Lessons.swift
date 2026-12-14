@@ -575,7 +575,7 @@ struct LessonsView: View {
                 .buttonStyle(.plain).focusable(false).fixedSize()
                 .help(showList ? "back to the page" : "the list of lessons")
             }
-            Text("Lessons").font(.system(size: 22, weight: .bold)).fixedSize()
+            Text("LESSONS").font(.system(size: 20, weight: .ultraLight)).tracking(6).fixedSize()   // thin, wide-spaced (audio-design-language.md)
             Text(Lessons.appName).font(.system(size: 13, weight: .semibold)).foregroundColor(theme.dim)
                 .lineLimit(1).truncationMode(.tail).layoutPriority(-1)
             Spacer(minLength: 4)
