@@ -46,6 +46,34 @@ enum Warm {
     static let nsBg = ns(0x000000)
 }
 
+// ------------------------------------------------------------------ the audio palette (MANTRA_MANIFEST modules/audio-design-language.md)
+/// Marko, 14.12.2026: "Anything audio is skipping my rule about orange and black background things. Make it look like a liquid
+/// sound or Illusion company product." Audio apps (mixers, plug-in desks and hosts, music desks, macro boxes, this window inside
+/// them) take the LiquidSonics Illusion look: deep navy / charcoal panels with soft gradients, bright blue arcs, bars and values.
+/// Values sampled from the reference picture (~/Desktop/Softube/LiquidSonics/Illusion.jpg); our own drawing, never its artwork.
+enum Illusion {
+    static let bg = Warm.hex(0x101420)        // the page: deep navy, never pure black
+    static let well = Warm.hex(0x141824)      // displays, meter wells, the rack
+    static let panel = Warm.hex(0x1c2130)     // sections and cards
+    static let section = Warm.hex(0x242834)   // a raised section, the top bar
+    static let raised = Warm.hex(0x2c3140)    // a button at rest
+    static let line = Warm.hex(0x343a4a)      // hairlines and borders
+    static let text = Warm.hex(0xe0e6f8)      // cool off-white
+    static let muted = Warm.hex(0x8a93a8)     // labels, secondary text (6.0 on bg)
+    static let blue = Warm.hex(0x3d93f8)      // THE accent: arcs, on-states, values, the first series (A, VOX)
+    static let blueLight = Warm.hex(0x6fb0ff) // links, values on raised surfaces
+    static let blueDeep = Warm.hex(0x3868d0)  // bar fills (never text)
+    static let blueDim = Warm.hex(0x284078)   // an inactive arc or bar
+    static let violet = Warm.hex(0xb08cff)    // the second series (B, CLONE, GUITAR): told apart from blue at a glance
+    static let amber = Warm.hex(0xf5b84a)     // attention: a flash, a warning, SOLO
+    static let ok = Warm.hex(0x5fd08a)
+    static let bad = Warm.hex(0xff6b6b)
+    static let onAccent = Warm.hex(0x08101e)  // text on a blue / violet / amber fill
+    static let nsBg = Warm.ns(0x101420)
+    /// the soft depth of a LiquidSonics panel: a gentle top-to-bottom gradient
+    static let panelGradient = LinearGradient(colors: [Warm.hex(0x242a3a), Warm.hex(0x171b27)], startPoint: .top, endPoint: .bottom)
+}
+
 // ------------------------------------------------------------------ the look: each app passes its own house colours
 struct LessonsTheme {
     var bg = Warm.bg
@@ -59,6 +87,14 @@ struct LessonsTheme {
     var raised = Warm.raised
     var onAccent = Warm.onAccent
     var link = Warm.amber
+
+    /// the house warm palette (warm-palette.md): every app that is not an audio app
+    static let warm = LessonsTheme()
+    /// the LiquidSonics Illusion look (audio-design-language.md): every audio app
+    static let illusion = LessonsTheme(bg: Illusion.bg, panel: Illusion.panel, line: Illusion.line, text: Illusion.text,
+                                       dim: Illusion.muted, accent: Illusion.blue, done: Illusion.ok, warn: Illusion.amber,
+                                       raised: Illusion.raised, onAccent: Illusion.onAccent, link: Illusion.blueLight)
+    var nsBg: NSColor { self.bg == Illusion.bg ? Illusion.nsBg : Warm.nsBg }
 }
 
 // ------------------------------------------------------------------ the public face of the kit
@@ -72,6 +108,7 @@ enum Lessons {
 
     /// once, in applicationDidFinishLaunching. appId: plugin-cloning-desk, audio-plugin-host, mixing-desk, suno-groq-desk ...
     /// supportName: the folder under ~/Library/Application Support (usually the app's name).
+    /// theme: `.illusion` for an audio app (audio-design-language.md), `.warm` (the default) for every other app.
     static func setup(appId: String, appName: String, supportName: String, theme: LessonsTheme = LessonsTheme()) {
         self.appId = appId; self.appName = appName; self.supportName = supportName; self.theme = theme
         // `--lessons` on the command line opens the window at start; a distributed notification opens it from outside:
@@ -490,7 +527,7 @@ final class LessonsWindowController: NSObject, NSWindowDelegate {
             w.titlebarAppearsTransparent = true
             w.isReleasedWhenClosed = false
             w.minSize = NSSize(width: 480, height: 420)     // narrow works (14.12.2026): the list and the page take turns
-            w.backgroundColor = Warm.nsBg                  // pure black behind the page (warm-palette.md)
+            w.backgroundColor = Lessons.theme.nsBg         // the theme's page colour behind the page
             w.contentView = NSHostingView(rootView: LessonsView(store: store, theme: Lessons.theme))
             w.delegate = self
             w.center()

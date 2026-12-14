@@ -14,9 +14,9 @@ import CoreAudio
 
 // ---------------------------------------------------------------- AAM's look (copied from App.swift of AAM v31)
 struct AAMK {
-    static let strip = Warm.surface                                       // v18: the warm palette (warm-palette.md)
-    static let well = Warm.bg, dim = Warm.muted
-    static let tint = Warm.orange                                         // AAM's orange, the house orange
+    static let strip = Illusion.panel                                     // v21: the Illusion palette (audio-design-language.md)
+    static let well = Illusion.well, dim = Illusion.muted
+    static let tint = Illusion.blue
 }
 
 final class AAMLive: ObservableObject {
@@ -43,8 +43,8 @@ struct AAMMeter: View {
         GeometryReader { g in
             ZStack(alignment: .bottom) {
                 Rectangle().fill(AAMK.well)
-                Rectangle().fill(LinearGradient(stops: [.init(color: Warm.ok, location: 0), .init(color: Warm.ok, location: 0.78), .init(color: Warm.amber, location: 0.82),
-                                                        .init(color: Warm.amber, location: 0.94), .init(color: Warm.bad, location: 0.96)], startPoint: .bottom, endPoint: .top))
+                Rectangle().fill(LinearGradient(stops: [.init(color: Illusion.blue, location: 0), .init(color: Illusion.blue, location: 0.78), .init(color: Illusion.amber, location: 0.82),
+                                                        .init(color: Illusion.amber, location: 0.94), .init(color: Illusion.bad, location: 0.96)], startPoint: .bottom, endPoint: .top))
                     .mask(alignment: .bottom) { Rectangle().frame(height: g.size.height * CGFloat(max(0, min(1, v)))) }
             }
         }.frame(width: 7).clipShape(RoundedRectangle(cornerRadius: 2))
@@ -288,7 +288,7 @@ struct MonitorStrip: View {
                 }
             } label: {
                 Text(mo.playingOn.isEmpty ? "Default" : mo.playingOn).font(.system(size: 9, weight: .medium)).lineLimit(1)
-                    .foregroundStyle(mo.fallback ? Warm.amber : Warm.ink)
+                    .foregroundStyle(mo.fallback ? Illusion.amber : Illusion.text)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 78, height: 14)
             .help(mo.fallback ? "Your device is not connected: the bench plays to the Mac's default until it is back." : "Where you hear the bench. Only for your ears.")
@@ -299,8 +299,8 @@ struct MonitorStrip: View {
             Button { b.act(["cmd": "monitor", "do": "mute", "value": mo.mute ? "off" : "on"], .marko) } label: {
                 Text("MONITOR").font(.system(size: 11, weight: .bold)).tracking(1)
                     .frame(width: 74, height: 30)
-                    .background(mo.mute ? Warm.raised : tint.opacity(0.85), in: RoundedRectangle(cornerRadius: 4))
-                    .foregroundStyle(mo.mute ? Warm.muted : Warm.onAccent)
+                    .background(mo.mute ? Illusion.raised : tint.opacity(0.85), in: RoundedRectangle(cornerRadius: 4))
+                    .foregroundStyle(mo.mute ? Illusion.muted : Illusion.onAccent)
             }.buttonStyle(.plain)
             .help(mo.mute ? "MONITOR is muted: click to hear the bench again." : "Click to mute what you hear (the bench keeps playing and measuring).")
         }
@@ -322,7 +322,7 @@ struct MonitorPanel: View {
                 Text("Device, volume and mute of what you hear. It sits after MASTER, at the very end: the measurements, RMS, LEVEL MATCH, delta and the plots never see it. The Mac's own volume is never touched.")
                     .font(.system(size: 11)).foregroundStyle(AAMK.dim).fixedSize(horizontal: false, vertical: true)
                 Text("Hearing on: \(mo.playingOn.isEmpty ? "default" : mo.playingOn)\(mo.fallback ? " (your device is unplugged)" : "")")
-                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(mo.fallback ? Warm.amber : Warm.ink).lineLimit(2)
+                    .font(.system(size: 11, weight: .semibold)).foregroundStyle(mo.fallback ? Illusion.amber : Illusion.text).lineLimit(2)
                 Text("Double click the fader: -12 dB. API: pcdesk bench monitor device|volume|mute|status").font(.system(size: 10)).foregroundStyle(AAMK.dim)
                 Spacer(minLength: 0)
             }
@@ -330,6 +330,6 @@ struct MonitorPanel: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Warm.surface)
+        .background(Illusion.panel)
     }
 }

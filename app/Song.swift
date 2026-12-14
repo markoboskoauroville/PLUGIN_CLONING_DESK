@@ -173,11 +173,11 @@ final class SongData {
     }
 }
 
-/// the 3-band colours (v18 warm: low rose, mid orange, high warm off-white; djay draws the low band blue)
+/// the 3-band colours (v21 Illusion: low deep blue, mid bright blue, high cool white)
 enum WaveC {
-    static let low = Warm.rose
-    static let mid = Warm.orange
-    static let high = Warm.ink
+    static let low = Warm.hex(0x2f5bc0)
+    static let mid = Warm.hex(0x5aa8ff)
+    static let high = Illusion.text
 }
 
 /// three centred bars, the lows widest, the highs on top (the 3-band look)

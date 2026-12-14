@@ -7,10 +7,10 @@ import SwiftUI
 import Combine
 
 enum BC {
-    static let a = Warm.orange                                    // ORIGINAL, side A, VOX (v18: warm, was blue)
-    static let b = Warm.rose                                      // CLONE, side B, GUITAR (v18: rose, was violet)
-    static let flash = Warm.amber                                 // what Fable touches: a light-orange ring
-    static let play = Warm.amber
+    static let a = Illusion.blue                                  // ORIGINAL, side A, VOX (v21: Illusion blue)
+    static let b = Illusion.violet                                // CLONE, side B, GUITAR (violet: told apart from blue)
+    static let flash = Illusion.amber                             // what Fable touches: an amber ring
+    static let play = Illusion.ok
     static func side(_ k: String) -> Color { k == "orig" ? a : b }
 }
 
@@ -209,22 +209,22 @@ struct SongChip: View {
 func sectionColor(_ label: String) -> Color {
     // djay's section types, coloured by eye like djay's screen (13.12.2026)
     switch label.lowercased() {
-    // v18: warm hues only (warm-palette.md), still told apart: chorus orange, verse gold, pre/post rose, intro/outro tan
-    case "intro", "in": return Warm.hex(0xc9a27a)
-    case "verse": return Warm.gold
-    case "pre-chorus", "post-chorus": return Warm.rose
-    case "chorus": return Warm.orange
-    case "bridge": return Warm.hex(0xd98a6c)
-    case "buildup": return Warm.amber
-    case "drop": return Warm.hex(0xc8643c)
-    case "break", "breakdown": return Warm.hex(0x8c7f70)
-    case "groove", "instrumental": return Warm.hex(0xb9a46a)
-    case "outro", "out": return Warm.hex(0xa88a6a)
-    case "trim": return Warm.hex(0x55483a)
+    // v21: the Illusion family (audio-design-language.md), still told apart: chorus blue, verse teal, pre/post lavender
+    case "intro", "in": return Warm.hex(0x5a77b0)
+    case "verse": return Warm.hex(0x3fb5b0)
+    case "pre-chorus", "post-chorus": return Warm.hex(0x9a86e8)
+    case "chorus": return Illusion.blue
+    case "bridge": return Illusion.violet
+    case "buildup": return Illusion.amber
+    case "drop": return Warm.hex(0xf07a5a)
+    case "break", "breakdown": return Warm.hex(0x6a7388)
+    case "groove", "instrumental": return Warm.hex(0x4fc3d9)
+    case "outro", "out": return Warm.hex(0x4a64a0)
+    case "trim": return Warm.hex(0x4a5266)
     default: break
     }
-    let pal: [Color] = [Warm.orange, Warm.gold, Warm.rose, Warm.hex(0xd98a6c), Warm.amber, Warm.hex(0xc9a27a),
-                        Warm.hex(0xc8643c), Warm.hex(0x8c7f70)]
+    let pal: [Color] = [Illusion.blue, Warm.hex(0x3fb5b0), Illusion.violet, Warm.hex(0x9a86e8), Illusion.amber, Warm.hex(0x4fc3d9),
+                        Warm.hex(0xf07a5a), Warm.hex(0x6a7388)]
     let v = Int(label.unicodeScalars.first?.value ?? 65) - 65
     return pal[((v % pal.count) + pal.count) % pal.count]
 }
@@ -583,7 +583,7 @@ struct LaneView: View {
         }
         let ph = x(clock.pos, w)
         if ph >= labelW && ph <= labelW + w {
-            ctx.fill(Path(CGRect(x: ph - 1, y: 0, width: 2, height: size.height)), with: .color(b.playing ? BC.play : Warm.ink))
+            ctx.fill(Path(CGRect(x: ph - 1, y: 0, width: 2, height: size.height)), with: .color(b.playing ? BC.play : Illusion.text))
         }
     }
 }
@@ -651,13 +651,13 @@ final class LogColumn: NSView {
     static let bold = NSFont.monospacedSystemFont(ofSize: 12.5, weight: .bold)
 
     init(b: BenchController) {
-        let h = NSHostingView(rootView: ColumnHeader(b: b, desk: b.desk ?? DeskModel()).tint(Warm.orange))
+        let h = NSHostingView(rootView: ColumnHeader(b: b, desk: b.desk ?? DeskModel()).tint(Illusion.blue))
         h.sizingOptions = []
         header = h
-        let mh = NSHostingView(rootView: MonitorPanel(b: b).tint(Warm.orange))
+        let mh = NSHostingView(rootView: MonitorPanel(b: b).tint(Illusion.blue))
         mh.sizingOptions = []
         monitor = mh
-        let mr = NSHostingView(rootView: MonitorRow(b: b).tint(Warm.orange))
+        let mr = NSHostingView(rootView: MonitorRow(b: b).tint(Illusion.blue))
         mr.sizingOptions = []
         monitorRow = mr
         let sv = NSTextView.scrollableTextView()
@@ -667,7 +667,7 @@ final class LogColumn: NSView {
         tv.isEditable = false
         tv.isSelectable = true
         tv.drawsBackground = true
-        tv.backgroundColor = Warm.ns(0x000000)
+        tv.backgroundColor = Warm.ns(0x101420)
         tv.textContainerInset = NSSize(width: 6, height: 6)
         scroll.drawsBackground = true
         scroll.backgroundColor = tv.backgroundColor
@@ -716,23 +716,23 @@ final class LogColumn: NSView {
 
     static func color(_ src: String) -> NSColor {
         switch src {
-        case "FABLE": return Warm.ns(0xe9853b)          // v18: warm sources; red only for ERROR
-        case "MARKO": return Warm.ns(0xe6c25a)
-        case "DESK": return Warm.ns(0xffb56b)
-        case "BUILD": return Warm.ns(0xc9a27a)
-        case "ERROR": return Warm.ns(0xff6f5b)
-        case "LINK": return Warm.ns(0xd98a6c)
-        case "DJAY": return Warm.ns(0xf2a0a8)
-        default: return Warm.ns(0xa5998a)
+        case "FABLE": return Warm.ns(0xf5b84a)          // v21: the Illusion family; Fable stays amber (what it touches flashes amber)
+        case "MARKO": return Warm.ns(0x5fd08a)
+        case "DESK": return Warm.ns(0x6fb0ff)
+        case "BUILD": return Warm.ns(0x3d93f8)
+        case "ERROR": return Warm.ns(0xff6b6b)
+        case "LINK": return Warm.ns(0xb08cff)
+        case "DJAY": return Warm.ns(0xff8ac0)
+        default: return Warm.ns(0x8a93a8)
         }
     }
 
     static func attr(_ l: BenchLine) -> NSAttributedString {
         let m = NSMutableAttributedString()
-        m.append(NSAttributedString(string: l.time + "  ", attributes: [.font: font, .foregroundColor: Warm.ns(0xa5998a)]))
+        m.append(NSAttributedString(string: l.time + "  ", attributes: [.font: font, .foregroundColor: Warm.ns(0x8a93a8)]))
         m.append(NSAttributedString(string: l.src.padding(toLength: 6, withPad: " ", startingAt: 0) + " ",
                                     attributes: [.font: bold, .foregroundColor: color(l.src)]))
-        let tc: NSColor = l.src == "ERROR" ? color("ERROR") : Warm.ns(0xf3ecdf)
+        let tc: NSColor = l.src == "ERROR" ? color("ERROR") : Warm.ns(0xe0e6f8)
         m.append(NSAttributedString(string: l.text + "\n", attributes: [.font: font, .foregroundColor: tc]))
         return m
     }
@@ -852,9 +852,9 @@ final class DividerHandle: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ r: NSRect) {
-        Warm.ns(0x1e1a16).setFill(); bounds.fill()
+        Warm.ns(0x1c2130).setFill(); bounds.fill()
         guard let s = split else { return }
-        Warm.ns(0x55483a).setFill()
+        Warm.ns(0x4a5266).setFill()
         let g = s.isVertical ? NSRect(x: bounds.midX - 0.5, y: bounds.midY - 18, width: 1, height: 36)
                              : NSRect(x: bounds.midX - 18, y: bounds.midY - 0.5, width: 36, height: 1)
         g.fill()
@@ -898,7 +898,7 @@ final class HeadBody: NSView {
 }
 
 func hosted<V: View>(_ v: V) -> NSView {
-    let h = NSHostingView(rootView: v.tint(Warm.orange))        // v18: sliders and progress in the house orange, never blue
+    let h = NSHostingView(rootView: v.tint(Illusion.blue))        // sliders and progress in the accent (v21: Illusion blue)
     h.sizingOptions = []
     return h
 }
@@ -978,7 +978,7 @@ final class BenchLayout {
                                hosted(LaneView(b: b, clock: b.clock, idx: 0)), hosted(LaneView(b: b, clock: b.clock, idx: 1)))
         let songAndLanes = BenchSplit(key: "song", vertical: false, min0: 90, min1: 100, def: 0.34,
                                       hosted(SongView(b: b, clock: b.clock)), lanes)      // v11: the song as djay shows it
-        let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)), songAndLanes, headH: 64)
+        let bottom = HeadBody(hosted(TransportBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Illusion.panelGradient)), songAndLanes, headH: 64)
         bottomHB = bottom
         let editors = BenchSplit(key: "editors", vertical: true, min0: 260, min1: 260, def: 0.5,
                                  hosted(SidePanel(b: b, s: b.orig, clock: b.clock)), hosted(SidePanel(b: b, s: b.clone, clock: b.clock)))
@@ -986,7 +986,7 @@ final class BenchLayout {
         let deskPane = hosted(DeskView(model: b.desk ?? DeskModel()))
         let tb = TabBox(rows, deskPane, hosted(SongDataPanel(b: b)))      // v12: the third pane is the SONG DATA tab
         tabs = tb
-        let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)), tb, headH: 62)
+        let main = HeadBody(hosted(ControlBar(b: b, clock: b.clock).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).background(Illusion.panelGradient)), tb, headH: 62)
         mainHB = main
         let col = LogColumn(b: b)
         b.logView = col
