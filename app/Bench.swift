@@ -280,8 +280,9 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             w.contentView = lay.outer
             w.delegate = self
             w.center()
+            let his = w.setFrameUsingName("PluginCloningDeskBench")
             w.setFrameAutosaveName("PluginCloningDeskBench")
-            Screens.place(w, preferred: NSSize(width: 2300, height: 1300))
+            Screens.place(w, saved: his, preferred: NSSize(width: 2300, height: 1300))
             window = w
             // v12: ⌘1 … ⌘7 select the tabs (ORIG CLONE SONG TIME LOG MON DATA); from GRID they switch to TABS
             NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] e in
@@ -298,7 +299,7 @@ final class BenchController: NSObject, ObservableObject, NSWindowDelegate {
             panels.load(screen: w.screen.map { Screens.name($0) } ?? "main")
             DispatchQueue.main.async { lay.restore(); lay.apply(self.panels) }
         }
-        if let w = window { Screens.place(w, preferred: NSSize(width: 2300, height: 1300)) }    // its last screen, or the main one
+        if let w = window { Screens.place(w, saved: true, preferred: NSSize(width: 2300, height: 1300)) }    // v25: where he put it
         if beats.isEmpty && !anBusy { fetchAnalysis() }
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)

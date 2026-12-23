@@ -1042,9 +1042,12 @@ enum Screens {
         return sc.localizedName.localizedCaseInsensitiveContains("built-in")
     }
 
-    /// keep the window where it was (fitted inside that screen); only when its screen is gone: the main display
-    static func place(_ w: NSWindow, preferred: NSSize) {
+    /// v25 (Marko, 23.12.2026: "You don't grab my windows"): a window on the screen or in the Dock is never moved, and a saved
+    /// place stays exactly as he left it while any part of it is on a screen. Its screen gone, or no saved place: fitted, on the
+    /// screen it is on, else the main display.
+    static func place(_ w: NSWindow, saved: Bool, preferred: NSSize) {
         var f = w.frame
+        if w.isVisible || w.isMiniaturized || (saved && NSScreen.screens.contains(where: { $0.frame.intersects(f) })) { return }
         let mid = NSPoint(x: f.midX, y: f.midY)
         let on = NSScreen.screens.first(where: { $0.frame.contains(mid) })
         guard let sc = on ?? NSScreen.screens.first else { return }
